@@ -77,10 +77,10 @@
   const SPRITE_MANIFEST = {
     probe: "assets/sprites/probe.svg",
     star_core: "assets/sprites/star_core.svg",
-    receptor_RUBY: "assets/sprites/receptor_ruby.svg",
-    receptor_AMBER: "assets/sprites/receptor_amber.svg",
-    receptor_CYAN: "assets/sprites/receptor_cyan.svg",
-    receptor_VIOLET: "assets/sprites/receptor_violet.svg",
+    receptor_HYDROGEN: "assets/sprites/receptor_hydrogen.svg",
+    receptor_HELIUM: "assets/sprites/receptor_helium.svg",
+    receptor_OXYGEN: "assets/sprites/receptor_oxygen.svg",
+    receptor_CARBON: "assets/sprites/receptor_carbon.svg",
     receptor_locked: "assets/sprites/receptor_locked.svg",
     prism: "assets/sprites/prism.svg",
     asteroid: "assets/sprites/asteroid.svg",
@@ -154,7 +154,7 @@
     },
 
     fire(bandId) {
-      const band = SPECTRAL_BANDS[bandId] || SPECTRAL_BANDS.CYAN;
+      const band = SPECTRAL_BANDS[bandId] || SPECTRAL_BANDS.OXYGEN;
       this.playTone(band.freqHz * 1.4, 0.11, "triangle", 0.06, band.freqHz * 0.75);
     },
 
@@ -164,7 +164,7 @@
     },
 
     match(bandId) {
-      const band = SPECTRAL_BANDS[bandId] || SPECTRAL_BANDS.CYAN;
+      const band = SPECTRAL_BANDS[bandId] || SPECTRAL_BANDS.OXYGEN;
       this.playTone(band.freqHz, 0.16, "sine", 0.09, band.freqHz * 1.25);
     },
 
@@ -257,7 +257,7 @@
   const state = {
     phase: "TITLE", // TITLE | HOW_TO_PLAY | LEVEL_SELECT | PLAYING | PAUSED | SECTOR_CLEAR | GAME_OVER | VICTORY
     sectorIndex: 0,
-    activeBand: "RUBY",
+    activeBand: "HYDROGEN",
     integrity: 100,
     maxIntegrity: 100,
     spectralCharge: 100,
@@ -446,10 +446,15 @@
 
     receptors = currentSector.receptors.map((rec, idx) => {
       const ring = rings[rec.ringIndex];
+      const tolDeg = rec.toleranceDeg || 5.0;
+      const startAng = rec.targetAngle !== undefined ? rec.targetAngle : rec.angle;
       return {
         id: idx,
         ringIndex: rec.ringIndex,
-        angle: rec.angle,
+        angle: startAng,
+        targetAngle: normalizeAngle(startAng),
+        toleranceDeg: tolDeg,
+        toleranceRad: (tolDeg * Math.PI) / 180,
         band: rec.band,
         energy: 0,
         maxEnergy: rec.maxEnergy,
@@ -457,8 +462,8 @@
         size: 46,
         hitRadius: 21,
         hitFlash: 0,
-        x: CX + Math.cos(rec.angle) * ring.radius,
-        y: CY + Math.sin(rec.angle) * ring.radius
+        x: CX + Math.cos(startAng) * ring.radius,
+        y: CY + Math.sin(startAng) * ring.radius
       };
     });
 
@@ -926,19 +931,23 @@
     const rec = spectroscope.alignedReceptor;
     if (!rec) {
       SoundFX.mismatch();
+      state.combo = Math.max(1.0, state.combo - 0.2);
+      const near = spectroscope.nearestReceptor;
       const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+      const tolDeg = near ? near.toleranceDeg.toFixed(1) : "5.0";
       const tipX = CX + Math.cos(spectroscope.angle) * (probe.radius + 26);
       const tipY = CY + Math.sin(spectroscope.angle) * (probe.radius + 26);
-      addFloatingText(tipX, tipY - 12, `OFF-AXIS Δ${errDeg}°`, "#fca5a5");
-      setStatusFeed(`ALIGN SPECTROSCOPE ARM (Δ${errDeg}°) BEFORE PRESSING ENTER`);
+      addFloatingText(tipX, tipY - 12, `OUTSIDE TOLERANCE Δ${errDeg}° > ±${tolDeg}°`, "#fca5a5");
+      setStatusFeed(`REJECTED: Δ${errDeg}° EXCEEDS ±${tolDeg}° TARGET TOLERANCE`);
       return;
     }
 
     const needed = SPECTRAL_BANDS[rec.band];
     if (state.activeBand !== rec.band) {
       SoundFX.mismatch();
-      addFloatingText(rec.x, rec.y - 24, `SELECT [${needed.key}] ${needed.name}`, needed.color);
-      setStatusFeed(`TARGET ALIGNED — SWITCH FILTER TO [${needed.key}] ${needed.name}`);
+      state.combo = Math.max(1.0, state.combo - 0.25);
+      addFloatingText(rec.x, rec.y - 24, `WRONG ELEMENT — NEED ${needed.name} [${needed.key}]`, needed.color);
+      setStatusFeed(`WRONG ELEMENT MATCH — SWITCH TO [${needed.key}] ${needed.name}`);
       return;
     }
 
@@ -1214,18 +1223,19 @@
     receptors.forEach((rec) => {
       const ring = rings[rec.ringIndex];
       rec.angle += ring.speed * dt;
+      rec.targetAngle = normalizeAngle(rec.angle);
       rec.x = CX + Math.cos(rec.angle) * ring.radius;
       rec.y = CY + Math.sin(rec.angle) * ring.radius;
       if (rec.hitFlash > 0) rec.hitFlash = Math.max(0, rec.hitFlash - dt);
     });
 
-    // Target-Angle Detection against unlocked Receptors
+    // Strict Target-Angle Detection against each Receptor's defined tolerance
     let bestRec = null;
     let bestAbsDiff = Infinity;
     let bestSignedDiff = 0;
     receptors.forEach((rec) => {
       if (rec.locked) return;
-      const diff = shortestAngleDiff(spectroscope.angle, rec.angle);
+      const diff = shortestAngleDiff(spectroscope.angle, rec.targetAngle);
       const absDiff = Math.abs(diff);
       if (absDiff < bestAbsDiff) {
         bestAbsDiff = absDiff;
@@ -1236,7 +1246,7 @@
     spectroscope.nearestReceptor = bestRec;
     spectroscope.nearestDiff = bestSignedDiff;
     spectroscope.alignedReceptor =
-      bestRec && bestAbsDiff <= spectroscope.alignmentTolerance ? bestRec : null;
+      bestRec && bestAbsDiff <= bestRec.toleranceRad ? bestRec : null;
 
     prisms.forEach((prism) => {
       const ring = rings[prism.ringIndex];
@@ -1412,13 +1422,23 @@
         }
       }
 
-      // Pulse vs Receptors
+      // Pulse vs Receptors (Strict Target-Alignment Tolerance + Element Match)
       for (let j = 0; j < receptors.length; j++) {
         const rec = receptors[j];
         if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, rec.x, rec.y, rec.hitRadius)) {
           consumed = true;
+          const armDiff = Math.abs(shortestAngleDiff(spectroscope.angle, rec.targetAngle));
+          const withinTolerance = armDiff <= rec.toleranceRad;
+
           if (rec.locked) {
-            spawnBurst(p.x, p.y, "#4ade80", 6, 90);
+            spawnBurst(p.x, p.y, "#fde047", 6, 90);
+          } else if (!withinTolerance) {
+            state.combo = Math.max(1.0, state.combo - 0.15);
+            SoundFX.mismatch();
+            spawnBurst(p.x, p.y, "#94a3b8", 7, 100);
+            const errDeg = ((armDiff * 180) / Math.PI).toFixed(1);
+            addFloatingText(rec.x, rec.y - 20, `OFF TARGET Δ${errDeg}° > ±${rec.toleranceDeg.toFixed(1)}°`, "#fca5a5");
+            setStatusFeed(`REJECTED: ARM Δ${errDeg}° OUTSIDE ±${rec.toleranceDeg.toFixed(1)}° TOLERANCE`);
           } else if (p.band === rec.band || p.band === "PRISMATIC") {
             state.shotsMatched += 1;
             rec.energy = Math.min(rec.maxEnergy, rec.energy + p.power);
@@ -1433,10 +1453,10 @@
               rec.locked = true;
               state.score += Math.round(350 * state.combo);
               SoundFX.lockReceptor();
-              spawnShockwave(rec.x, rec.y, "#4ade80", 78);
-              spawnBurst(rec.x, rec.y, "#4ade80", 20, 210);
-              addFloatingText(rec.x, rec.y - 26, "RECEPTOR LOCKED!", "#4ade80");
-              setStatusFeed(`RECEPTOR LOCKED (${receptors.filter((r) => r.locked).length}/${receptors.length})`);
+              spawnShockwave(rec.x, rec.y, "#fde047", 78);
+              spawnBurst(rec.x, rec.y, "#fde047", 20, 210);
+              addFloatingText(rec.x, rec.y - 26, `${SPECTRAL_BANDS[rec.band].name} LOCKED!`, "#fef08a");
+              setStatusFeed(`ELEMENTAL LOCK SEALED (${receptors.filter((r) => r.locked).length}/${receptors.length})`);
             } else {
               SoundFX.match(rec.band);
               spawnBurst(rec.x, rec.y, SPECTRAL_BANDS[rec.band].color, 10, 140);
@@ -1447,8 +1467,8 @@
             SoundFX.mismatch();
             spawnBurst(p.x, p.y, "#94a3b8", 7, 100);
             const needed = SPECTRAL_BANDS[rec.band];
-            addFloatingText(rec.x, rec.y - 20, `NEED ${needed.name} [${needed.key}]`, needed.color);
-            setStatusFeed(`WAVELENGTH MISMATCH — SWITCH TO [${needed.key}] ${needed.name}`);
+            addFloatingText(rec.x, rec.y - 20, `WRONG ELEMENT: NEED ${needed.name} [${needed.key}]`, needed.color);
+            setStatusFeed(`INCORRECT ELEMENT — SWITCH TO [${needed.key}] ${needed.name}`);
           }
           break;
         }
@@ -1654,10 +1674,10 @@
     const alphaScale = isBackdropRich ? 1.0 : 0.28;
     const baseAngle = nowSec * 0.12;
     const spectrumColors = [
-      { color: "rgba(244, 63, 94, 0.18)", spread: -0.21 },
-      { color: "rgba(245, 158, 11, 0.16)", spread: -0.07 },
-      { color: "rgba(34, 211, 238, 0.17)", spread: 0.07 },
-      { color: "rgba(168, 85, 247, 0.18)", spread: 0.21 }
+      { color: "rgba(239, 68, 68, 0.18)", spread: -0.21 },   // Hydrogen Red
+      { color: "rgba(250, 204, 21, 0.16)", spread: -0.07 },  // Helium Yellow
+      { color: "rgba(34, 197, 94, 0.17)", spread: 0.07 },    // Carbon Green
+      { color: "rgba(59, 130, 246, 0.18)", spread: 0.21 }    // Oxygen Blue
     ];
 
     ctx.save();
@@ -1882,55 +1902,168 @@
     }
   }
 
+  function drawTargetAlignmentMarkers(nowSec) {
+    ctx.save();
+    receptors.forEach((rec) => {
+      if (rec.locked) return;
+      const ring = rings[rec.ringIndex];
+      const band = SPECTRAL_BANDS[rec.band];
+      const diff = shortestAngleDiff(spectroscope.angle, rec.targetAngle);
+      const absDiff = Math.abs(diff);
+      const inTol = absDiff <= rec.toleranceRad;
+      const nearTol = !inTol && absDiff <= rec.toleranceRad * 2.6;
+
+      // Tolerance wedge zone anchored to the lock's target alignment
+      const startA = rec.targetAngle - rec.toleranceRad;
+      const endA = rec.targetAngle + rec.toleranceRad;
+      ctx.fillStyle = inTol
+        ? "rgba(74, 222, 128, 0.22)"
+        : nearTol
+        ? "rgba(251, 191, 36, 0.14)"
+        : "rgba(148, 163, 184, 0.06)";
+      ctx.beginPath();
+      ctx.moveTo(CX, CY);
+      ctx.arc(CX, CY, ring.radius + 26, startA, endA);
+      ctx.closePath();
+      ctx.fill();
+
+      // Target alignment boundary ticks on the ring
+      [startA, endA].forEach((boundA) => {
+        ctx.strokeStyle = inTol ? "#4ade80" : band.color;
+        ctx.lineWidth = inTol ? 2.2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(CX + Math.cos(boundA) * (ring.radius - 16), CY + Math.sin(boundA) * (ring.radius - 16));
+        ctx.lineTo(CX + Math.cos(boundA) * (ring.radius + 16), CY + Math.sin(boundA) * (ring.radius + 16));
+        ctx.stroke();
+      });
+
+      // Exact center target alignment marker pin
+      const mx = CX + Math.cos(rec.targetAngle) * (ring.radius + 24);
+      const my = CY + Math.sin(rec.targetAngle) * (ring.radius + 24);
+      ctx.fillStyle = inTol ? "#ffffff" : band.color;
+      ctx.beginPath();
+      ctx.arc(mx, my, inTol ? 4.5 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (nearTol && state.phase === "PLAYING") {
+        const errDeg = ((absDiff * 180) / Math.PI).toFixed(1);
+        ctx.fillStyle = "rgba(253, 230, 138, 0.85)";
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`CLOSE Δ${errDeg}° (>±${rec.toleranceDeg.toFixed(1)}°)`, rec.x, rec.y - 34);
+      }
+    });
+    ctx.restore();
+  }
+
   function drawSpectrumDisplay() {
-    // Engraved brass spectrum plate at bottom-left of playfield showing continuous spectrum + absorption lines
-    const boxX = 18;
-    const boxY = HEIGHT - 54;
-    const boxW = 248;
-    const boxH = 36;
+    // Engraved brass Absorption Spectrum Analyzer (top-left of playfield)
+    const boxX = 16;
+    const boxY = 14;
+    const boxW = 316;
+    const boxH = 74;
 
     ctx.save();
-    ctx.fillStyle = "rgba(8, 12, 24, 0.86)";
-    ctx.strokeStyle = "rgba(217, 119, 6, 0.55)";
-    ctx.lineWidth = 1.4;
+    ctx.fillStyle = "rgba(8, 12, 24, 0.9)";
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.62)";
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+    ctx.roundRect(boxX, boxY, boxW, boxH, 7);
     ctx.fill();
     ctx.stroke();
 
-    // Label
+    // Header
     ctx.fillStyle = "#fde68a";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText("SPECTRUM DISPLAY // ABSORPTION LINES", boxX + 8, boxY + 12);
+    ctx.fillText("ABSORPTION SPECTRUM // TARGET ALIGNMENT", boxX + 9, boxY + 13);
 
-    // Continuous visible spectrum bar (420nm Violet -> 670nm Ruby)
-    const barX = boxX + 8;
-    const barY = boxY + 17;
-    const barW = boxW - 16;
-    const barH = 11;
+    // Continuous visible spectrum bar (Blue -> Green -> Yellow -> Red)
+    const barX = boxX + 10;
+    const barY = boxY + 23;
+    const barW = boxW - 20;
+    const barH = 16;
     const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-    grad.addColorStop(0.0, "#7e22ce");
-    grad.addColorStop(0.28, "#06b6d4");
-    grad.addColorStop(0.55, "#22c55e");
-    grad.addColorStop(0.76, "#f59e0b");
-    grad.addColorStop(1.0, "#f43f5e");
+    grad.addColorStop(0.0, "#1d4ed8");
+    grad.addColorStop(0.22, "#3b82f6"); // Oxygen Blue
+    grad.addColorStop(0.42, "#22c55e"); // Carbon Green
+    grad.addColorStop(0.66, "#facc15"); // Helium Yellow
+    grad.addColorStop(0.88, "#ef4444"); // Hydrogen Red
+    grad.addColorStop(1.0, "#991b1b");
     ctx.fillStyle = grad;
     ctx.fillRect(barX, barY, barW, barH);
 
-    // Draw dark Fraunhofer absorption line notches for each receptor in sector
-    receptors.forEach((rec) => {
-      const band = SPECTRAL_BANDS[rec.band];
-      const norm = Math.max(0.04, Math.min(0.96, (band.wavelengthNm - 420) / 250));
-      const lx = barX + norm * barW;
-      ctx.fillStyle = rec.locked ? "#4ade80" : "#03060f";
-      ctx.fillRect(lx - 2, barY - 1, 4, barH + 2);
-      if (rec.band === state.activeBand) {
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(lx - 3, barY - 2, 6, barH + 4);
+    // Subtle dark overlay so bright coloured elemental spectral lines pop clearly
+    ctx.fillStyle = "rgba(3, 6, 15, 0.42)";
+    ctx.fillRect(barX, barY, barW, barH);
+
+    // Visible coloured spectral lines for all 4 elements + active target alignment markers
+    BAND_ORDER.forEach((bandId) => {
+      const band = SPECTRAL_BANDS[bandId];
+      const lx = barX + band.spectrumPos * barW;
+
+      // Coloured spectral line
+      ctx.fillStyle = band.color;
+      ctx.fillRect(lx - 1.5, barY, 3, barH);
+
+      // Selected filter alignment marker (bottom triangle)
+      if (state.activeBand === bandId) {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.moveTo(lx, barY + barH + 1);
+        ctx.lineTo(lx - 4, barY + barH + 7);
+        ctx.lineTo(lx + 4, barY + barH + 7);
+        ctx.closePath();
+        ctx.fill();
       }
     });
+
+    // Dark absorption notches + top target alignment markers for current sector's Elemental Locks
+    receptors.forEach((rec) => {
+      const band = SPECTRAL_BANDS[rec.band];
+      const lx = barX + band.spectrumPos * barW;
+
+      // Dark absorption line notch inside spectrum
+      if (!rec.locked) {
+        ctx.fillStyle = "#02040a";
+        ctx.fillRect(lx - 1, barY + 2, 2, barH - 4);
+      }
+
+      // Top target alignment marker pin
+      ctx.fillStyle = rec.locked ? "#fde047" : band.color;
+      ctx.beginPath();
+      ctx.moveTo(lx, barY - 1);
+      ctx.lineTo(lx - 4, barY - 7);
+      ctx.lineTo(lx + 4, barY - 7);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Alignment tolerance status footer inside Spectrum Display
+    const near = spectroscope.nearestReceptor;
+    const aligned = spectroscope.alignedReceptor;
+    let statusText = "ALL LOCKS SEALED";
+    let statusColor = "#fde047";
+    if (near) {
+      const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+      const tolDeg = near.toleranceDeg.toFixed(1);
+      const nearBand = SPECTRAL_BANDS[near.band];
+      if (aligned && state.activeBand === aligned.band) {
+        statusText = `MATCHED: ${nearBand.name} (Δ${errDeg}° ≤ ±${tolDeg}°)`;
+        statusColor = "#4ade80";
+      } else if (aligned) {
+        statusText = `ALIGNED Δ${errDeg}° — NEED [${nearBand.key}] ${nearBand.name}`;
+        statusColor = nearBand.color;
+      } else {
+        statusText = `TARGET: ${nearBand.name} Δ${errDeg}° (TOL ±${tolDeg}°)`;
+        statusColor = Math.abs(spectroscope.nearestDiff) <= near.toleranceRad * 2.5 ? "#fde68a" : "#94a3b8";
+      }
+    }
+
+    ctx.fillStyle = statusColor;
+    ctx.font = "bold 10px Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(statusText, boxX + 9, boxY + 63);
 
     ctx.restore();
   }
@@ -2022,6 +2155,9 @@
       }
       ctx.restore();
     });
+
+    // Target Alignment Markers & Tolerance Wedges for each Elemental Lock
+    drawTargetAlignmentMarkers(nowSec);
 
     // Coronal Sweeper Beams
     sweepers.forEach((sw) => {
@@ -2116,12 +2252,12 @@
         ctx.fillStyle = band.core;
         ctx.font = "bold 11px Consolas, monospace";
         ctx.textAlign = "center";
-        ctx.fillText(`[${band.key}] ${band.line}`, rec.x, rec.y + 39);
+        ctx.fillText(`[${band.key}] ${band.name}`, rec.x, rec.y + 39);
       } else {
-        ctx.fillStyle = "#86efac";
+        ctx.fillStyle = "#fef08a";
         ctx.font = "bold 10px Consolas, monospace";
         ctx.textAlign = "center";
-        ctx.fillText("LOCKED", rec.x, rec.y + 38);
+        ctx.fillText("SEALED", rec.x, rec.y + 38);
       }
 
       if (rec.hitFlash > 0) {
@@ -2208,11 +2344,12 @@
         // Azimuth & error readout near hub
         const degStr = `${Math.round(radToDeg(spectroscope.angle))}°`;
         const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+        const tolDeg = spectroscope.nearestReceptor.toleranceDeg.toFixed(1);
         ctx.fillStyle = aligned ? "#86efac" : "#fde68a";
         ctx.font = "bold 11px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.fillText(
-          aligned ? `${degStr} LOCKED` : `${degStr} (Δ${errDeg}°)`,
+          aligned ? `${degStr} IN TOL (±${tolDeg}°)` : `${degStr} (Δ${errDeg}° / ±${tolDeg}°)`,
           CX,
           CY - currentSector.starRadius - 26
         );
@@ -2501,10 +2638,10 @@
 
     if (evt.repeat) return;
 
-    if (evt.code === "Digit1") setActiveBand("RUBY");
-    else if (evt.code === "Digit2") setActiveBand("AMBER");
-    else if (evt.code === "Digit3") setActiveBand("CYAN");
-    else if (evt.code === "Digit4") setActiveBand("VIOLET");
+    if (evt.code === "Digit1") setActiveBand("HYDROGEN");
+    else if (evt.code === "Digit2") setActiveBand("HELIUM");
+    else if (evt.code === "Digit3") setActiveBand("OXYGEN");
+    else if (evt.code === "Digit4") setActiveBand("CARBON");
     else if (evt.code === "KeyQ") cycleBand(-1);
     else if (evt.code === "KeyE") cycleBand(1);
     else if (evt.code === "Enter" && state.phase === "PLAYING") confirmAlignment();

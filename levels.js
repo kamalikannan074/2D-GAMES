@@ -1,70 +1,81 @@
 /**
  * G1287: ORRERY SPECTROSCOPE
- * Spectral wavelength definitions and 5 hand-crafted single-screen orbital sectors.
+ * Absorption spectrum definitions for Hydrogen, Helium, Oxygen, and Carbon
+ * plus 5 hand-crafted orbital sectors with defined target alignments.
  */
 (function (global) {
   "use strict";
 
-  const BAND_ORDER = ["RUBY", "AMBER", "CYAN", "VIOLET"];
+  const BAND_ORDER = ["HYDROGEN", "HELIUM", "OXYGEN", "CARBON"];
 
   const SPECTRAL_BANDS = {
-    RUBY: {
-      id: "RUBY",
+    HYDROGEN: {
+      id: "HYDROGEN",
       key: "1",
-      name: "RUBY",
+      name: "HYDROGEN",
+      symbol: "H",
       line: "H-α",
       wavelengthNm: 656,
-      color: "#f43f5e",
-      glow: "rgba(244, 63, 94, 0.55)",
-      core: "#ffe4e6",
-      freqHz: 261.63, // C4 harmonic chime
+      color: "#ef4444", // Red
+      glow: "rgba(239, 68, 68, 0.58)",
+      core: "#fee2e2",
+      spectrumPos: 0.88,
+      freqHz: 261.63,
       waveCycles: 2.2
     },
-    AMBER: {
-      id: "AMBER",
+    HELIUM: {
+      id: "HELIUM",
       key: "2",
-      name: "AMBER",
-      line: "Na-D",
-      wavelengthNm: 589,
-      color: "#f59e0b",
-      glow: "rgba(245, 158, 11, 0.55)",
-      core: "#fef3c7",
-      freqHz: 329.63, // E4
+      name: "HELIUM",
+      symbol: "He",
+      line: "He-D3",
+      wavelengthNm: 588,
+      color: "#facc15", // Yellow
+      glow: "rgba(250, 204, 21, 0.58)",
+      core: "#fef9c3",
+      spectrumPos: 0.66,
+      freqHz: 329.63,
       waveCycles: 3.1
     },
-    CYAN: {
-      id: "CYAN",
+    OXYGEN: {
+      id: "OXYGEN",
       key: "3",
-      name: "CYAN",
-      line: "O-III",
-      wavelengthNm: 500,
-      color: "#22d3ee",
-      glow: "rgba(34, 211, 238, 0.55)",
-      core: "#ecfeff",
-      freqHz: 392.0, // G4
-      waveCycles: 4.3
+      name: "OXYGEN",
+      symbol: "O",
+      line: "O-II",
+      wavelengthNm: 465,
+      color: "#3b82f6", // Blue
+      glow: "rgba(59, 130, 246, 0.58)",
+      core: "#dbeafe",
+      spectrumPos: 0.2,
+      freqHz: 392.0,
+      waveCycles: 4.6
     },
-    VIOLET: {
-      id: "VIOLET",
+    CARBON: {
+      id: "CARBON",
       key: "4",
-      name: "VIOLET",
-      line: "H-γ",
-      wavelengthNm: 434,
-      color: "#a855f7",
-      glow: "rgba(168, 85, 247, 0.55)",
-      core: "#faf5ff",
-      freqHz: 523.25, // C5
-      waveCycles: 5.8
+      name: "CARBON",
+      symbol: "C",
+      line: "C-II",
+      wavelengthNm: 515,
+      color: "#22c55e", // Green
+      glow: "rgba(34, 197, 94, 0.58)",
+      core: "#dcfce7",
+      spectrumPos: 0.42,
+      freqHz: 523.25,
+      waveCycles: 3.8
     },
     PRISMATIC: {
       id: "PRISMATIC",
       key: "*",
       name: "REFRACTED",
+      symbol: "★",
       line: "FULL",
       wavelengthNm: 550,
       color: "#ffffff",
-      glow: "rgba(255, 255, 255, 0.75)",
+      glow: "rgba(255, 255, 255, 0.78)",
       core: "#fef08a",
+      spectrumPos: 0.5,
       freqHz: 659.25,
       waveCycles: 6.5
     }
@@ -75,22 +86,22 @@
       id: 1,
       roman: "I",
       name: "SOLIS PRIMORDIA",
-      kicker: "SECTOR I / V — CALIBRATION BASICS",
+      kicker: "SECTOR I / V — HYDROGEN & OXYGEN CALIBRATION",
       briefing:
-        "Switch between Ruby [1] and Cyan [3] filters to match the 3 orbiting Receptors. Harvest glowing Photons to sustain your Spectro-Charge.",
+        "Align the spectroscope arm within ±5.0° of each target marker, select Hydrogen [1] Red or Oxygen [3] Blue, and press Enter to seal the Elemental Lock.",
       starRadius: 38,
       rings: [
-        { radius: 130, speed: 0.28, tickCount: 24 },
-        { radius: 220, speed: -0.18, tickCount: 36 }
+        { radius: 130, speed: 0.16, tickCount: 24 },
+        { radius: 220, speed: -0.11, tickCount: 36 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.4, band: "RUBY", maxEnergy: 3 },
-        { ringIndex: 1, angle: 2.3, band: "CYAN", maxEnergy: 3 },
-        { ringIndex: 1, angle: 4.5, band: "RUBY", maxEnergy: 3 }
+        { ringIndex: 0, angle: 0.4, targetAngle: 0.4, toleranceDeg: 5.0, band: "HYDROGEN", maxEnergy: 3 },
+        { ringIndex: 1, angle: 2.3, targetAngle: 2.3, toleranceDeg: 5.0, band: "OXYGEN", maxEnergy: 3 },
+        { ringIndex: 1, angle: 4.5, targetAngle: 4.5, toleranceDeg: 5.0, band: "HYDROGEN", maxEnergy: 3 }
       ],
       prisms: [],
       asteroids: [
-        { ringIndex: 1, angle: 0.9, speedOffset: 0.05, size: 34, hp: 2 }
+        { ringIndex: 1, angle: 0.9, speedOffset: 0.04, size: 34, hp: 2 }
       ],
       sweepers: { count: 0, speed: 0, length: 0 },
       drones: { count: 0, speed: 0 },
@@ -101,25 +112,25 @@
       id: 2,
       roman: "II",
       name: "BINARY BRASSWORK",
-      kicker: "SECTOR II / V — SODIUM BAND & DEBRIS",
+      kicker: "SECTOR II / V — HELIUM LINES & DEBRIS",
       briefing:
-        "Amber [2] Sodium-D Receptors join the outer brass gearworks. Shatter orbiting Iron Asteroids with pulses or weave cleanly through ring gaps.",
+        "Helium [2] Yellow Elemental Locks join the outer brass gearworks. Match both the target angle (±5.0°) and exact elemental absorption line.",
       starRadius: 40,
       rings: [
-        { radius: 115, speed: 0.38, tickCount: 24 },
-        { radius: 185, speed: -0.26, tickCount: 32 },
-        { radius: 255, speed: 0.16, tickCount: 44 }
+        { radius: 115, speed: 0.22, tickCount: 24 },
+        { radius: 185, speed: -0.15, tickCount: 32 },
+        { radius: 255, speed: 0.1, tickCount: 44 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 1.1, band: "AMBER", maxEnergy: 3 },
-        { ringIndex: 1, angle: 3.1, band: "RUBY", maxEnergy: 4 },
-        { ringIndex: 2, angle: 5.0, band: "CYAN", maxEnergy: 4 },
-        { ringIndex: 2, angle: 1.8, band: "AMBER", maxEnergy: 4 }
+        { ringIndex: 0, angle: 1.1, targetAngle: 1.1, toleranceDeg: 5.0, band: "HELIUM", maxEnergy: 3 },
+        { ringIndex: 1, angle: 3.1, targetAngle: 3.1, toleranceDeg: 5.0, band: "HYDROGEN", maxEnergy: 4 },
+        { ringIndex: 2, angle: 5.0, targetAngle: 5.0, toleranceDeg: 5.0, band: "OXYGEN", maxEnergy: 4 },
+        { ringIndex: 2, angle: 1.8, targetAngle: 1.8, toleranceDeg: 5.0, band: "HELIUM", maxEnergy: 4 }
       ],
       prisms: [],
       asteroids: [
-        { ringIndex: 1, angle: 0.4, speedOffset: 0.08, size: 36, hp: 2 },
-        { ringIndex: 1, angle: 4.8, speedOffset: 0.08, size: 32, hp: 2 },
+        { ringIndex: 1, angle: 0.4, speedOffset: 0.06, size: 36, hp: 2 },
+        { ringIndex: 1, angle: 4.8, speedOffset: 0.06, size: 32, hp: 2 },
         { ringIndex: 2, angle: 3.4, speedOffset: -0.04, size: 38, hp: 3 }
       ],
       sweepers: { count: 0, speed: 0, length: 0 },
@@ -131,30 +142,30 @@
       id: 3,
       roman: "III",
       name: "PRISM REFRACTORY",
-      kicker: "SECTOR III / V — OPTICAL REFRACTION",
+      kicker: "SECTOR III / V — CARBON ABSORPTION & PRISMS",
       briefing:
-        "Violet [4] Hydrogen-Gamma Receptors activated. Fire pulses through rotating Crystal Prisms to split super-charged beams that match any band!",
+        "Carbon [4] Green Elemental Locks activated with tighter ±4.5° alignment tolerance. Align precisely with each marker before confirming.",
       starRadius: 42,
       rings: [
-        { radius: 118, speed: -0.34, tickCount: 24 },
-        { radius: 192, speed: 0.25, tickCount: 36 },
-        { radius: 262, speed: -0.18, tickCount: 48 }
+        { radius: 118, speed: -0.22, tickCount: 24 },
+        { radius: 192, speed: 0.16, tickCount: 36 },
+        { radius: 262, speed: -0.11, tickCount: 48 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.0, band: "VIOLET", maxEnergy: 4 },
-        { ringIndex: 1, angle: 2.0, band: "CYAN", maxEnergy: 4 },
-        { ringIndex: 2, angle: 3.9, band: "RUBY", maxEnergy: 5 },
-        { ringIndex: 2, angle: 5.7, band: "VIOLET", maxEnergy: 4 },
-        { ringIndex: 1, angle: 4.4, band: "AMBER", maxEnergy: 4 }
+        { ringIndex: 0, angle: 0.0, targetAngle: 0.0, toleranceDeg: 4.5, band: "CARBON", maxEnergy: 4 },
+        { ringIndex: 1, angle: 2.0, targetAngle: 2.0, toleranceDeg: 4.5, band: "OXYGEN", maxEnergy: 4 },
+        { ringIndex: 2, angle: 3.9, targetAngle: 3.9, toleranceDeg: 4.5, band: "HYDROGEN", maxEnergy: 5 },
+        { ringIndex: 2, angle: 5.7, targetAngle: 5.7, toleranceDeg: 4.5, band: "CARBON", maxEnergy: 4 },
+        { ringIndex: 1, angle: 4.4, targetAngle: 4.4, toleranceDeg: 4.5, band: "HELIUM", maxEnergy: 4 }
       ],
       prisms: [
         { ringIndex: 0, angle: 3.14, speedOffset: 0.0 },
-        { ringIndex: 1, angle: 0.8, speedOffset: 0.05 }
+        { ringIndex: 1, angle: 0.8, speedOffset: 0.04 }
       ],
       asteroids: [
-        { ringIndex: 1, angle: 3.2, speedOffset: -0.06, size: 36, hp: 3 },
-        { ringIndex: 2, angle: 1.3, speedOffset: 0.05, size: 38, hp: 3 },
-        { ringIndex: 2, angle: 4.8, speedOffset: 0.05, size: 34, hp: 2 }
+        { ringIndex: 1, angle: 3.2, speedOffset: -0.05, size: 36, hp: 3 },
+        { ringIndex: 2, angle: 1.3, speedOffset: 0.04, size: 38, hp: 3 },
+        { ringIndex: 2, angle: 4.8, speedOffset: 0.04, size: 34, hp: 2 }
       ],
       sweepers: { count: 0, speed: 0, length: 0 },
       drones: { count: 1, speed: 78 },
@@ -167,30 +178,30 @@
       name: "PERIHELION GAUNTLET",
       kicker: "SECTOR IV / V — CORONAL SWEEPER ARCS",
       briefing:
-        "Solar Coronal Sweeper arms now sweep the inner rings, and Interference Drones patrol the void. Use [SHIFT] Phase-Dash to slip cleanly through beams!",
+        "Solar Coronal Sweeper beams and Interference Drones patrol the rings. Hold ±4.5° alignment tolerance and use [SHIFT] Phase-Dash to evade flares.",
       starRadius: 44,
       rings: [
-        { radius: 115, speed: 0.42, tickCount: 28 },
-        { radius: 186, speed: -0.31, tickCount: 36 },
-        { radius: 260, speed: 0.22, tickCount: 48 }
+        { radius: 115, speed: 0.25, tickCount: 28 },
+        { radius: 186, speed: -0.18, tickCount: 36 },
+        { radius: 260, speed: 0.13, tickCount: 48 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.8, band: "CYAN", maxEnergy: 4 },
-        { ringIndex: 1, angle: 1.9, band: "RUBY", maxEnergy: 5 },
-        { ringIndex: 1, angle: 4.9, band: "VIOLET", maxEnergy: 5 },
-        { ringIndex: 2, angle: 0.2, band: "AMBER", maxEnergy: 5 },
-        { ringIndex: 2, angle: 3.3, band: "CYAN", maxEnergy: 5 }
+        { ringIndex: 0, angle: 0.8, targetAngle: 0.8, toleranceDeg: 4.5, band: "OXYGEN", maxEnergy: 4 },
+        { ringIndex: 1, angle: 1.9, targetAngle: 1.9, toleranceDeg: 4.5, band: "HYDROGEN", maxEnergy: 5 },
+        { ringIndex: 1, angle: 4.9, targetAngle: 4.9, toleranceDeg: 4.5, band: "CARBON", maxEnergy: 5 },
+        { ringIndex: 2, angle: 0.2, targetAngle: 0.2, toleranceDeg: 4.5, band: "HELIUM", maxEnergy: 5 },
+        { ringIndex: 2, angle: 3.3, targetAngle: 3.3, toleranceDeg: 4.5, band: "OXYGEN", maxEnergy: 5 }
       ],
       prisms: [
         { ringIndex: 0, angle: 3.9, speedOffset: 0.0 },
-        { ringIndex: 2, angle: 2.0, speedOffset: -0.05 }
+        { ringIndex: 2, angle: 2.0, speedOffset: -0.04 }
       ],
       asteroids: [
-        { ringIndex: 1, angle: 0.3, speedOffset: 0.06, size: 36, hp: 3 },
-        { ringIndex: 1, angle: 3.5, speedOffset: 0.06, size: 36, hp: 3 },
-        { ringIndex: 2, angle: 5.0, speedOffset: -0.05, size: 40, hp: 3 }
+        { ringIndex: 1, angle: 0.3, speedOffset: 0.05, size: 36, hp: 3 },
+        { ringIndex: 1, angle: 3.5, speedOffset: 0.05, size: 36, hp: 3 },
+        { ringIndex: 2, angle: 5.0, speedOffset: -0.04, size: 40, hp: 3 }
       ],
-      sweepers: { count: 1, speed: 0.58, length: 245 },
+      sweepers: { count: 1, speed: 0.54, length: 245 },
       drones: { count: 2, speed: 92 },
       photonInterval: 1.9,
       maxPhotons: 8
@@ -201,34 +212,34 @@
       name: "G1287 SINGULARITY",
       kicker: "SECTOR V / V — FINAL HARMONIC LOCK",
       briefing:
-        "All four spectral bands, dual Coronal Sweepers, Crystal Prisms, and Interference Drones converge. Lock all 6 Receptors to complete the G1287 calibration!",
+        "All four elemental absorption lines (Hydrogen, Helium, Oxygen, Carbon) converge at ±4.0° precision. Seal all 6 Elemental Locks to harmonize the G1287 Orrery!",
       starRadius: 46,
       rings: [
-        { radius: 108, speed: -0.46, tickCount: 24 },
-        { radius: 168, speed: 0.34, tickCount: 32 },
-        { radius: 226, speed: -0.25, tickCount: 40 },
-        { radius: 278, speed: 0.19, tickCount: 52 }
+        { radius: 108, speed: -0.26, tickCount: 24 },
+        { radius: 168, speed: 0.2, tickCount: 32 },
+        { radius: 226, speed: -0.15, tickCount: 40 },
+        { radius: 278, speed: 0.11, tickCount: 52 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.5, band: "RUBY", maxEnergy: 5 },
-        { ringIndex: 1, angle: 2.2, band: "AMBER", maxEnergy: 5 },
-        { ringIndex: 1, angle: 5.2, band: "CYAN", maxEnergy: 5 },
-        { ringIndex: 2, angle: 1.1, band: "VIOLET", maxEnergy: 6 },
-        { ringIndex: 2, angle: 4.1, band: "RUBY", maxEnergy: 6 },
-        { ringIndex: 3, angle: 2.9, band: "CYAN", maxEnergy: 6 }
+        { ringIndex: 0, angle: 0.5, targetAngle: 0.5, toleranceDeg: 4.0, band: "HYDROGEN", maxEnergy: 5 },
+        { ringIndex: 1, angle: 2.2, targetAngle: 2.2, toleranceDeg: 4.0, band: "HELIUM", maxEnergy: 5 },
+        { ringIndex: 1, angle: 5.2, targetAngle: 5.2, toleranceDeg: 4.0, band: "OXYGEN", maxEnergy: 5 },
+        { ringIndex: 2, angle: 1.1, targetAngle: 1.1, toleranceDeg: 4.0, band: "CARBON", maxEnergy: 6 },
+        { ringIndex: 2, angle: 4.1, targetAngle: 4.1, toleranceDeg: 4.0, band: "HYDROGEN", maxEnergy: 6 },
+        { ringIndex: 3, angle: 2.9, targetAngle: 2.9, toleranceDeg: 4.0, band: "OXYGEN", maxEnergy: 6 }
       ],
       prisms: [
         { ringIndex: 0, angle: 3.6, speedOffset: 0.0 },
-        { ringIndex: 2, angle: 2.5, speedOffset: 0.06 },
+        { ringIndex: 2, angle: 2.5, speedOffset: 0.05 },
         { ringIndex: 3, angle: 5.6, speedOffset: -0.04 }
       ],
       asteroids: [
-        { ringIndex: 1, angle: 0.9, speedOffset: -0.07, size: 34, hp: 3 },
-        { ringIndex: 2, angle: 5.5, speedOffset: 0.07, size: 38, hp: 3 },
-        { ringIndex: 3, angle: 0.7, speedOffset: 0.05, size: 40, hp: 4 },
-        { ringIndex: 3, angle: 4.1, speedOffset: 0.05, size: 36, hp: 3 }
+        { ringIndex: 1, angle: 0.9, speedOffset: -0.05, size: 34, hp: 3 },
+        { ringIndex: 2, angle: 5.5, speedOffset: 0.05, size: 38, hp: 3 },
+        { ringIndex: 3, angle: 0.7, speedOffset: 0.04, size: 40, hp: 4 },
+        { ringIndex: 3, angle: 4.1, speedOffset: 0.04, size: 36, hp: 3 }
       ],
-      sweepers: { count: 2, speed: 0.5, length: 268 },
+      sweepers: { count: 2, speed: 0.46, length: 268 },
       drones: { count: 3, speed: 102 },
       photonInterval: 1.75,
       maxPhotons: 9

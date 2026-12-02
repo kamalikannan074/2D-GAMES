@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Helium Elemental Lock (Yellow) -->
+  <circle cx="32" cy="32" r="26" fill="#1c190b" stroke="#d97706" stroke-width="3"/>
+  <circle cx="32" cy="32" r="20" fill="none" stroke="#facc15" stroke-width="2.4" stroke-dasharray="5 3"/>
+  <polygon points="32,12 50,32 32,52 14,32" fill="#a16207" stroke="#fef08a" stroke-width="2"/>
+  <text x="32" y="37" text-anchor="middle" font-family="Consolas, monospace" font-size="14" font-weight="bold" fill="#fef9c3">He</text>
+</svg>

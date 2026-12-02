@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Carbon Elemental Lock (Green) -->
+  <circle cx="32" cy="32" r="26" fill="#081f13" stroke="#d97706" stroke-width="3"/>
+  <circle cx="32" cy="32" r="20" fill="none" stroke="#22c55e" stroke-width="2.4" stroke-dasharray="5 3"/>
+  <polygon points="32,12 50,32 32,52 14,32" fill="#15803d" stroke="#86efac" stroke-width="2"/>
+  <text x="32" y="37" text-anchor="middle" font-family="Consolas, monospace" font-size="16" font-weight="bold" fill="#dcfce7">C</text>
+</svg>

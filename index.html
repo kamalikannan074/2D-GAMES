@@ -155,12 +155,12 @@
                 <div class="manual-badge">02 // SPECTRUM</div>
                 <h3>Absorption Lines</h3>
                 <p>
-                  Each orbiting Receptor displays a stellar absorption line signature:
-                  <span class="band-tag tag-ruby">656nm H-α</span>,
-                  <span class="band-tag tag-amber">589nm Na-D</span>,
-                  <span class="band-tag tag-cyan">500nm O-III</span>, or
-                  <span class="band-tag tag-violet">434nm H-γ</span>.
-                  Only matching spectral pulses—or beams split through a Crystal Prism—resonate cleanly.
+                  Each Elemental Lock exhibits a distinct stellar absorption line:
+                  <span class="band-tag tag-hydrogen">Hydrogen (Red)</span>,
+                  <span class="band-tag tag-helium">Helium (Yellow)</span>,
+                  <span class="band-tag tag-oxygen">Oxygen (Blue)</span>, or
+                  <span class="band-tag tag-carbon">Carbon (Green)</span>.
+                  Match both the exact element filter and target alignment tolerance.
                 </p>
               </article>
 
@@ -287,36 +287,36 @@
     <!-- BOTTOM SPECTROSCOPE CONTROL BAR -->
     <footer class="hud-bottom" aria-label="Spectroscope Wavelength Controls">
       <div class="spectrum-rack" id="spectrumRack">
-        <button class="band-btn active" data-band="RUBY" type="button">
+        <button class="band-btn active" data-band="HYDROGEN" type="button">
           <span class="band-key">1</span>
-          <span class="band-swatch swatch-ruby"></span>
+          <span class="band-swatch swatch-hydrogen"></span>
           <span class="band-info">
-            <strong>656nm H-α</strong>
-            <small>RUBY</small>
+            <strong>HYDROGEN</strong>
+            <small>656nm · RED</small>
           </span>
         </button>
-        <button class="band-btn" data-band="AMBER" type="button">
+        <button class="band-btn" data-band="HELIUM" type="button">
           <span class="band-key">2</span>
-          <span class="band-swatch swatch-amber"></span>
+          <span class="band-swatch swatch-helium"></span>
           <span class="band-info">
-            <strong>589nm Na-D</strong>
-            <small>AMBER</small>
+            <strong>HELIUM</strong>
+            <small>588nm · YELLOW</small>
           </span>
         </button>
-        <button class="band-btn" data-band="CYAN" type="button">
+        <button class="band-btn" data-band="OXYGEN" type="button">
           <span class="band-key">3</span>
-          <span class="band-swatch swatch-cyan"></span>
+          <span class="band-swatch swatch-oxygen"></span>
           <span class="band-info">
-            <strong>500nm O-III</strong>
-            <small>CYAN</small>
+            <strong>OXYGEN</strong>
+            <small>465nm · BLUE</small>
           </span>
         </button>
-        <button class="band-btn" data-band="VIOLET" type="button">
+        <button class="band-btn" data-band="CARBON" type="button">
           <span class="band-key">4</span>
-          <span class="band-swatch swatch-violet"></span>
+          <span class="band-swatch swatch-carbon"></span>
           <span class="band-info">
-            <strong>434nm H-γ</strong>
-            <small>VIOLET</small>
+            <strong>CARBON</strong>
+            <small>515nm · GREEN</small>
           </span>
         </button>
       </div>
