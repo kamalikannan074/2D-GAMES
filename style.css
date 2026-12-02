@@ -314,8 +314,32 @@ body {
 }
 
 .overlay-card.menu-panel {
-  width: min(660px, 95%);
+  width: min(680px, 95%);
   padding: 22px 28px 18px;
+}
+
+.spectrum-glow-bar {
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(90deg, transparent, var(--ruby), var(--amber), var(--cyan), var(--violet), transparent);
+  box-shadow:
+    0 0 14px rgba(34, 211, 238, 0.55),
+    0 0 24px rgba(245, 158, 11, 0.35);
+  pointer-events: none;
+}
+
+.btn-brass-exit {
+  border-color: rgba(244, 63, 94, 0.48);
+  color: #fecdd3;
+}
+
+.btn-brass-exit:hover {
+  border-color: var(--ruby);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.3);
 }
 
 /* Antique Brass Corner Rivets & Filigree */

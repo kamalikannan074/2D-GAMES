@@ -37,15 +37,19 @@
   const howToPlayView = document.getElementById("howToPlayView");
   const levelSelectView = document.getElementById("levelSelectView");
   const statusModalView = document.getElementById("statusModalView");
+  const exitView = document.getElementById("exitView");
 
   const btnStartGame = document.getElementById("btnStartGame");
   const btnHowToPlay = document.getElementById("btnHowToPlay");
   const btnLevelSelect = document.getElementById("btnLevelSelect");
   const btnMenuSound = document.getElementById("btnMenuSound");
+  const btnExitGame = document.getElementById("btnExitGame");
   const btnHowToBack = document.getElementById("btnHowToBack");
   const btnHowToStart = document.getElementById("btnHowToStart");
   const levelGrid = document.getElementById("levelGrid");
   const btnLevelBack = document.getElementById("btnLevelBack");
+  const btnExitBack = document.getElementById("btnExitBack");
+  const btnExitResume = document.getElementById("btnExitResume");
 
   const overlayKicker = document.getElementById("overlayKicker");
   const overlayTitle = document.getElementById("overlayTitle");
@@ -628,6 +632,7 @@
     howToPlayView.classList.add("hidden");
     levelSelectView.classList.add("hidden");
     statusModalView.classList.add("hidden");
+    exitView.classList.add("hidden");
 
     if (mode === "TITLE") {
       menuView.classList.remove("hidden");
@@ -642,6 +647,11 @@
     if (mode === "LEVEL_SELECT") {
       renderLevelGrid();
       levelSelectView.classList.remove("hidden");
+      return;
+    }
+
+    if (mode === "EXIT") {
+      exitView.classList.remove("hidden");
       return;
     }
 
@@ -962,7 +972,10 @@
     state.wavePhase += dt * 4.5;
 
     const isMenuState =
-      state.phase === "TITLE" || state.phase === "HOW_TO_PLAY" || state.phase === "LEVEL_SELECT";
+      state.phase === "TITLE" ||
+      state.phase === "HOW_TO_PLAY" ||
+      state.phase === "LEVEL_SELECT" ||
+      state.phase === "EXIT";
     updateCelestialBackdrop(dt, isMenuState);
 
     if (state.phase !== "PLAYING") return;
@@ -1384,6 +1397,156 @@
     return false;
   }
 
+  function drawBrassGear(x, y, radius, teeth, angle, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = "#d97706";
+    ctx.fillStyle = "rgba(120, 53, 15, 0.25)";
+    ctx.lineWidth = 1.6;
+
+    const innerR = radius * 0.82;
+    const outerR = radius;
+    ctx.beginPath();
+    for (let i = 0; i < teeth; i++) {
+      const a0 = (Math.PI * 2 * i) / teeth;
+      const a1 = a0 + (Math.PI * 2) / (teeth * 4);
+      const a2 = a0 + (Math.PI * 2) / (teeth * 2);
+      const a3 = a0 + (Math.PI * 2 * 3) / (teeth * 4);
+      if (i === 0) ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      else ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+      ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+      ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner hub & spokes
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.56, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.18, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let s = 0; s < 4; s++) {
+      const sa = (Math.PI * 2 * s) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(sa) * radius * 0.18, Math.sin(sa) * radius * 0.18);
+      ctx.lineTo(Math.cos(sa) * radius * 0.56, Math.sin(sa) * radius * 0.56);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawAntiqueBrassMachinery(nowSec, isBackdropRich) {
+    const gearAlpha = isBackdropRich ? 0.36 : 0.14;
+    drawBrassGear(96, 94, 74, 18, nowSec * 0.18, gearAlpha);
+    drawBrassGear(184, 54, 42, 12, -nowSec * 0.27 + 0.2, gearAlpha * 0.9);
+    drawBrassGear(WIDTH - 96, HEIGHT - 94, 82, 20, -nowSec * 0.15, gearAlpha);
+    drawBrassGear(WIDTH - 196, HEIGHT - 56, 44, 12, nowSec * 0.28, gearAlpha * 0.9);
+    drawBrassGear(WIDTH - 86, 86, 54, 14, nowSec * 0.2, gearAlpha * 0.75);
+    drawBrassGear(88, HEIGHT - 86, 56, 14, -nowSec * 0.22, gearAlpha * 0.75);
+
+    // Outer astrolabe calibrated azimuth ring
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.rotate(nowSec * 0.03);
+    ctx.strokeStyle = isBackdropRich ? "rgba(251, 191, 36, 0.22)" : "rgba(217, 119, 6, 0.1)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 298, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let d = 0; d < 72; d++) {
+      const a = (Math.PI * 2 * d) / 72;
+      const len = d % 6 === 0 ? 10 : 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 293, Math.sin(a) * 293);
+      ctx.lineTo(Math.cos(a) * (293 + len), Math.sin(a) * (293 + len));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSpectrumGlow(nowSec, isBackdropRich) {
+    const alphaScale = isBackdropRich ? 1.0 : 0.28;
+    const baseAngle = nowSec * 0.12;
+    const spectrumColors = [
+      { color: "rgba(244, 63, 94, 0.18)", spread: -0.21 },
+      { color: "rgba(245, 158, 11, 0.16)", spread: -0.07 },
+      { color: "rgba(34, 211, 238, 0.17)", spread: 0.07 },
+      { color: "rgba(168, 85, 247, 0.18)", spread: 0.21 }
+    ];
+
+    ctx.save();
+    ctx.globalAlpha = alphaScale;
+    ctx.globalCompositeOperation = "screen";
+    spectrumColors.forEach((band) => {
+      const a = baseAngle + band.spread;
+      const grad = ctx.createLinearGradient(CX, CY, CX + Math.cos(a) * 520, CY + Math.sin(a) * 520);
+      grad.addColorStop(0, band.color);
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(CX, CY);
+      ctx.arc(CX, CY, 520, a - 0.065, a + 0.065);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  function drawCelestialPlanets(nowSec, isBackdropRich) {
+    const planets = [
+      { orbitR: 158, speed: 0.14, phase: 0.6, r: 13, c1: "#fde68a", c2: "#b45309", ring: false },
+      { orbitR: 236, speed: -0.09, phase: 2.5, r: 19, c1: "#bae6fd", c2: "#0369a1", ring: true },
+      { orbitR: 292, speed: 0.06, phase: 4.3, r: 16, c1: "#e9d5ff", c2: "#6b21a8", ring: false },
+      { orbitR: 342, speed: -0.045, phase: 5.5, r: 11, c1: "#fda4af", c2: "#9f1239", ring: false }
+    ];
+
+    ctx.save();
+    ctx.globalAlpha = isBackdropRich ? 0.85 : 0.3;
+    planets.forEach((pl) => {
+      const a = pl.phase + nowSec * pl.speed;
+      const px = CX + Math.cos(a) * pl.orbitR;
+      const py = CY + Math.sin(a) * (pl.orbitR * 0.72);
+
+      // Subtle atmospheric halo
+      const halo = ctx.createRadialGradient(px, py, pl.r * 0.4, px, py, pl.r * 2.1);
+      halo.addColorStop(0, pl.c1);
+      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(px, py, pl.r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Planet sphere
+      const sphere = ctx.createRadialGradient(px - pl.r * 0.35, py - pl.r * 0.35, 2, px, py, pl.r);
+      sphere.addColorStop(0, pl.c1);
+      sphere.addColorStop(1, pl.c2);
+      ctx.fillStyle = sphere;
+      ctx.beginPath();
+      ctx.arc(px, py, pl.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Planetary ring for ringed gas giant
+      if (pl.ring) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(-0.38);
+        ctx.strokeStyle = "rgba(253, 230, 138, 0.65)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, pl.r * 1.85, pl.r * 0.52, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -1438,7 +1601,7 @@
     });
 
     // Subtle astrolabe crosshairs & outer compass frame
-    ctx.strokeStyle = "rgba(217, 119, 6, 0.12)";
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.14)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(CX, 16);
@@ -1446,6 +1609,11 @@
     ctx.moveTo(40, CY);
     ctx.lineTo(WIDTH - 40, CY);
     ctx.stroke();
+
+    const isBackdropRich = state.phase !== "PLAYING";
+    drawAntiqueBrassMachinery(nowSec, isBackdropRich);
+    drawSpectrumGlow(nowSec, isBackdropRich);
+    drawCelestialPlanets(nowSec, isBackdropRich);
 
     // Mechanical Brass Orrery Rings
     rings.forEach((ring, idx) => {
@@ -1835,7 +2003,10 @@
     else if (evt.code === "KeyQ") cycleBand(-1);
     else if (evt.code === "KeyE") cycleBand(1);
     else if (evt.code === "ShiftLeft" || evt.code === "ShiftRight") triggerDash();
-    else if (evt.code === "Escape" && (state.phase === "HOW_TO_PLAY" || state.phase === "LEVEL_SELECT")) {
+    else if (
+      evt.code === "Escape" &&
+      (state.phase === "HOW_TO_PLAY" || state.phase === "LEVEL_SELECT" || state.phase === "EXIT")
+    ) {
       openMenuView("TITLE");
     } else if (evt.code === "KeyP" || evt.code === "Escape") togglePause();
     else if (evt.code === "KeyM") toggleMute();
@@ -1891,6 +2062,20 @@
 
   btnLevelBack.addEventListener("click", () => {
     openMenuView("TITLE");
+  });
+
+  btnExitGame.addEventListener("click", () => {
+    openMenuView("EXIT");
+    setStatusFeed("INSTRUMENT STANDBY — SHUTTERED");
+  });
+
+  btnExitBack.addEventListener("click", () => {
+    openMenuView("TITLE");
+    setStatusFeed("MAIN MENU — OBSERVATORY STANDBY");
+  });
+
+  btnExitResume.addEventListener("click", () => {
+    startSector(0);
   });
 
   btnReturnMenu.addEventListener("click", () => {

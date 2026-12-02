@@ -77,6 +77,7 @@
 
           <!-- VIEW 1: MAIN MENU -->
           <section id="menuView" class="overlay-card brass-panel menu-panel" aria-label="Main Menu">
+            <div class="spectrum-glow-bar" aria-hidden="true"></div>
             <div class="brass-corner tl"></div>
             <div class="brass-corner tr"></div>
             <div class="brass-corner bl"></div>
@@ -105,6 +106,7 @@
                 <button id="btnHowToPlay" class="btn-brass" type="button">HOW TO PLAY</button>
                 <button id="btnLevelSelect" class="btn-brass" type="button">LEVEL SELECTION</button>
                 <button id="btnMenuSound" class="btn-brass" type="button">SOUND: ON</button>
+                <button id="btnExitGame" class="btn-brass btn-brass-exit" type="button">EXIT</button>
               </div>
             </nav>
 
@@ -239,6 +241,27 @@
               <button id="btnPrimary" class="btn-primary" type="button">RESUME FLIGHT</button>
               <button id="btnSecondary" class="btn-secondary hidden" type="button">RESTART CAMPAIGN</button>
               <button id="btnReturnMenu" class="btn-brass hidden" type="button">MAIN MENU</button>
+            </div>
+          </section>
+
+          <!-- VIEW 5: EXIT / OBSERVATORY STANDBY -->
+          <section id="exitView" class="overlay-card brass-panel hidden" aria-label="Exit Observatory">
+            <div class="spectrum-glow-bar" aria-hidden="true"></div>
+            <div class="brass-corner tl"></div>
+            <div class="brass-corner tr"></div>
+            <div class="brass-corner bl"></div>
+            <div class="brass-corner br"></div>
+
+            <div class="overlay-kicker">INSTRUMENT SHUTDOWN // STANDBY MODE</div>
+            <h2 class="brass-title compact-title">OBSERVATORY OFFLINE</h2>
+            <p class="overlay-desc">
+              The G1287 Orrery Spectroscope optics have been shuttered and locked in brass standby.
+              You may safely close this browser tab, or return to the main console below.
+            </p>
+
+            <div class="overlay-buttons">
+              <button id="btnExitBack" class="btn-secondary" type="button">BACK TO MENU</button>
+              <button id="btnExitResume" class="btn-primary" type="button">LAUNCH LEVEL 1</button>
             </div>
           </section>
 
