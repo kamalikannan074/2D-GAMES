@@ -326,6 +326,9 @@
     tideRampDuration: 0.55,
     epicyclePhase: 0,
     currentTideFactor: 1,
+    dualNetworks: false,
+    activeNetwork: "ALPHA",
+    alphaCompleted: false,
     timeRemaining: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
@@ -359,6 +362,31 @@
     nearestDiff: 0,
     confirmFlash: 0
   };
+
+  const spectroscopeBeta = {
+    angle: Math.PI / 2,
+    targetAngle: Math.PI / 2,
+    angularVel: 0,
+    maxAngularSpeed: 2.55,
+    armLength: 288,
+    alignmentTolerance: 0.135,
+    alignedReceptor: null,
+    nearestReceptor: null,
+    nearestDiff: 0,
+    confirmFlash: 0
+  };
+
+  function getActiveArm() {
+    return state.dualNetworks && state.activeNetwork === "BETA" ? spectroscopeBeta : spectroscope;
+  }
+
+  function switchActiveNetwork(nextNet = null) {
+    if (!state.dualNetworks || state.phase !== "PLAYING") return;
+    state.activeNetwork = nextNet || (state.activeNetwork === "ALPHA" ? "BETA" : "ALPHA");
+    const label = state.activeNetwork === "ALPHA" ? "NETWORK ALPHA (CYAN)" : "NETWORK BETA (VIOLET)";
+    SoundFX.switchBand(state.activeBand);
+    setStatusFeed(`CONTROL FOCUS: ${label}`);
+  }
 
   const probe = {
     x: CX,
@@ -467,7 +495,7 @@
     state.shotsFired = 0;
     state.shotsMatched = 0;
 
-    // Position probe & spectroscope arm cleanly at sector start
+    // Position probe & spectroscope arm(s) cleanly at sector start
     const startRadius = Math.min(245, currentSector.rings[currentSector.rings.length - 1].radius);
     spectroscope.angle = -Math.PI / 2;
     spectroscope.targetAngle = -Math.PI / 2;
@@ -476,6 +504,18 @@
     spectroscope.nearestReceptor = null;
     spectroscope.nearestDiff = 0;
     spectroscope.confirmFlash = 0;
+
+    spectroscopeBeta.angle = Math.PI / 2;
+    spectroscopeBeta.targetAngle = Math.PI / 2;
+    spectroscopeBeta.angularVel = 0;
+    spectroscopeBeta.alignedReceptor = null;
+    spectroscopeBeta.nearestReceptor = null;
+    spectroscopeBeta.nearestDiff = 0;
+    spectroscopeBeta.confirmFlash = 0;
+
+    state.dualNetworks = Boolean(currentSector.dualNetworks && currentSector.dualNetworks.enabled);
+    state.activeNetwork = "ALPHA";
+    state.alphaCompleted = false;
 
     probe.radius = startRadius;
     probe.radialVel = 0;
@@ -1014,6 +1054,7 @@
         return {
           id: idx,
           sectorId: sectorConfig.id,
+          network: rec.network || "ALPHA",
           ringIndex: rec.ringIndex,
           deferentAngle: startAng,
           deferentX: dx,
@@ -1056,13 +1097,14 @@
       });
     },
 
-    evaluateAlignment(armAngle, locks) {
+    evaluateAlignment(armAngle, locks, networkFilter = null) {
       let bestLock = null;
       let bestAbsDiff = Infinity;
       let bestSignedDiff = 0;
 
       locks.forEach((lock) => {
         if (lock.locked) return;
+        if (networkFilter && lock.network !== networkFilter) return;
         const diff = shortestAngleDiff(armAngle, lock.targetAngle);
         const absDiff = Math.abs(diff);
         if (absDiff < bestAbsDiff) {
@@ -1135,12 +1177,36 @@
         if (rec.warningFlash > 0) rec.warningFlash = Math.max(0, rec.warningFlash - dt);
       });
 
-      const evalRes = this.evaluateAlignment(spectroscope.angle, receptors);
-      spectroscope.nearestReceptor = evalRes.nearestLock;
-      spectroscope.nearestDiff = evalRes.nearestDiff;
-      spectroscope.alignedReceptor = evalRes.alignedLock;
+      if (state.dualNetworks) {
+        const alphaEval = this.evaluateAlignment(spectroscope.angle, receptors, "ALPHA");
+        spectroscope.nearestReceptor = alphaEval.nearestLock;
+        spectroscope.nearestDiff = alphaEval.nearestDiff;
+        spectroscope.alignedReceptor = alphaEval.alignedLock;
 
-      this.updateBeamCollision(spectroscope.angle);
+        const betaEval = this.evaluateAlignment(spectroscopeBeta.angle, receptors, "BETA");
+        spectroscopeBeta.nearestReceptor = betaEval.nearestLock;
+        spectroscopeBeta.nearestDiff = betaEval.nearestDiff;
+        spectroscopeBeta.alignedReceptor = betaEval.alignedLock;
+
+        if (!state.alphaCompleted) {
+          const alphaLocks = receptors.filter((r) => r.network === "ALPHA");
+          if (alphaLocks.length > 0 && alphaLocks.every((r) => r.locked)) {
+            state.alphaCompleted = true;
+            state.activeNetwork = "BETA";
+            SoundFX.lockReceptor();
+            spawnShockwave(CX, CY, "#e879f9", 300);
+            addFloatingText(CX, CY - 90, "NETWORK ALPHA SOLVED — BETA ONLINE!", "#e879f9");
+            setStatusFeed("NETWORK ALPHA SOLVED — NETWORK BETA ONLINE!");
+          }
+        }
+        this.updateBeamCollision(getActiveArm().angle);
+      } else {
+        const evalRes = this.evaluateAlignment(spectroscope.angle, receptors);
+        spectroscope.nearestReceptor = evalRes.nearestLock;
+        spectroscope.nearestDiff = evalRes.nearestDiff;
+        spectroscope.alignedReceptor = evalRes.alignedLock;
+        this.updateBeamCollision(spectroscope.angle);
+      }
       this.syncState();
     },
 
@@ -1187,12 +1253,13 @@
     },
 
     attemptActivation(lock, bandId, power, isConfirmAction = false) {
+      const activeArm = getActiveArm();
       if (!lock) {
-        const near = spectroscope.nearestReceptor;
-        const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+        const near = activeArm.nearestReceptor;
+        const errDeg = Math.abs((activeArm.nearestDiff * 180) / Math.PI).toFixed(1);
         const tolDeg = near ? near.toleranceDeg.toFixed(1) : "5.0";
-        const tipX = CX + Math.cos(spectroscope.angle) * (probe.radius + 26);
-        const tipY = CY + Math.sin(spectroscope.angle) * (probe.radius + 26);
+        const tipX = CX + Math.cos(activeArm.angle) * (probe.radius + 26);
+        const tipY = CY + Math.sin(activeArm.angle) * (probe.radius + 26);
         this.triggerWarning(
           near,
           `REJECTED: Δ${errDeg}° EXCEEDS ±${tolDeg}° TARGET TOLERANCE`,
@@ -1208,8 +1275,9 @@
         return true;
       }
 
-      // 1. Verify defined target alignment tolerance strictly
-      const armDiff = Math.abs(shortestAngleDiff(spectroscope.angle, lock.targetAngle));
+      // 1. Verify defined target alignment tolerance strictly against the lock's network arm
+      const lockArm = state.dualNetworks && lock.network === "BETA" ? spectroscopeBeta : spectroscope;
+      const armDiff = Math.abs(shortestAngleDiff(lockArm.angle, lock.targetAngle));
       if (armDiff > lock.toleranceRad) {
         const errDeg = ((armDiff * 180) / Math.PI).toFixed(1);
         this.triggerWarning(
@@ -1281,7 +1349,20 @@
   function confirmAlignment() {
     if (state.phase !== "PLAYING") return;
 
-    const rec = spectroscope.alignedReceptor;
+    if (state.dualNetworks && state.activeNetwork === "BETA" && !state.alphaCompleted) {
+      ElementalLockSystem.triggerWarning(
+        spectroscopeBeta.alignedReceptor,
+        "NETWORK BETA STANDBY — SOLVE NETWORK ALPHA FIRST",
+        probe.x,
+        probe.y,
+        "SOLVE ALPHA FIRST",
+        "#e879f9"
+      );
+      return;
+    }
+
+    const activeArm = getActiveArm();
+    const rec = activeArm.alignedReceptor;
     if (!rec) {
       ElementalLockSystem.attemptActivation(null, state.activeBand, 0, true);
       return;
@@ -1302,7 +1383,10 @@
       state.spectralCharge = Math.max(0, state.spectralCharge - 10);
       state.shotsFired += 1;
     }
-    ElementalLockSystem.attemptActivation(rec, state.activeBand, 3, true);
+    const ok = ElementalLockSystem.attemptActivation(rec, state.activeBand, 3, true);
+    if (ok && activeArm !== spectroscope) {
+      activeArm.confirmFlash = 0.42;
+    }
   }
 
   function firePulse() {
@@ -1560,46 +1644,59 @@
     const coreBonus = distFromCore < 155 ? 14 : 7.5;
     state.spectralCharge = Math.min(state.maxCharge, state.spectralCharge + coreBonus * dt);
 
-    // 1. Update Spectroscope Arm Rotation (Smooth Keyboard A/D/Arrows + Mouse Drag)
-    if (spectroscope.confirmFlash > 0) {
-      spectroscope.confirmFlash = Math.max(0, spectroscope.confirmFlash - dt);
+    // 1. Update Spectroscope Arm Rotation (Smooth Keyboard A/D/Arrows + Mouse Drag + Independent Beta J/L)
+    function updateSpectroscopeArm(arm, rotDir, useDrag, stepDt) {
+      if (arm.confirmFlash > 0) {
+        arm.confirmFlash = Math.max(0, arm.confirmFlash - stepDt);
+      }
+      if (useDrag) {
+        const followDiff = shortestAngleDiff(arm.angle, arm.targetAngle);
+        const step = followDiff * Math.min(1, stepDt * 18);
+        arm.angle += step;
+        arm.angularVel = step / Math.max(stepDt, 0.001);
+      } else if (rotDir !== 0) {
+        arm.angularVel += rotDir * 7.8 * stepDt;
+        arm.angularVel = Math.max(-arm.maxAngularSpeed, Math.min(arm.maxAngularSpeed, arm.angularVel));
+        arm.angle += arm.angularVel * stepDt;
+        arm.targetAngle = arm.angle;
+      } else {
+        arm.angularVel *= Math.pow(0.004, stepDt);
+        if (Math.abs(arm.angularVel) < 0.002) arm.angularVel = 0;
+        arm.angle += arm.angularVel * stepDt;
+        arm.targetAngle = arm.angle;
+      }
+      if (tide && tide.enabled && !useDrag && rotDir === 0) {
+        const torqueDir = state.tidePhase === "EBB" ? -1 : 1;
+        arm.angle += torqueDir * tide.driftTorque * Math.abs(state.currentTideFactor) * 0.45 * stepDt;
+      }
+      arm.angle = normalizeAngle(arm.angle);
     }
 
     let rotInput = 0;
     if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) rotInput -= 1;
     if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) rotInput += 1;
 
-    if (input.dragging) {
-      const followDiff = shortestAngleDiff(spectroscope.angle, spectroscope.targetAngle);
-      const step = followDiff * Math.min(1, dt * 18);
-      spectroscope.angle += step;
-      spectroscope.angularVel = step / Math.max(dt, 0.001);
-    } else if (rotInput !== 0) {
-      spectroscope.angularVel += rotInput * 7.8 * dt;
-      spectroscope.angularVel = Math.max(
-        -spectroscope.maxAngularSpeed,
-        Math.min(spectroscope.maxAngularSpeed, spectroscope.angularVel)
-      );
-      spectroscope.angle += spectroscope.angularVel * dt;
-      spectroscope.targetAngle = spectroscope.angle;
-    } else {
-      spectroscope.angularVel *= Math.pow(0.004, dt);
-      if (Math.abs(spectroscope.angularVel) < 0.002) spectroscope.angularVel = 0;
-      spectroscope.angle += spectroscope.angularVel * dt;
-      spectroscope.targetAngle = spectroscope.angle;
-    }
-    if (tide && tide.enabled && !input.dragging && rotInput === 0) {
-      const torqueDir = state.tidePhase === "EBB" ? -1 : 1;
-      spectroscope.angle += torqueDir * tide.driftTorque * Math.abs(state.currentTideFactor) * 0.45 * dt;
-    }
-    spectroscope.angle = normalizeAngle(spectroscope.angle);
+    let betaDirectRot = 0;
+    if (input.keys.has("KeyJ")) betaDirectRot -= 1;
+    if (input.keys.has("KeyL")) betaDirectRot += 1;
 
-    // Radial Probe Collector control along Spectroscope Arm (W/S or Up/Down)
+    if (state.dualNetworks) {
+      const alphaRot = state.activeNetwork === "ALPHA" ? rotInput : 0;
+      const betaRot = Math.max(-1, Math.min(1, (state.activeNetwork === "BETA" ? rotInput : 0) + betaDirectRot));
+      updateSpectroscopeArm(spectroscope, alphaRot, state.activeNetwork === "ALPHA" && input.dragging, dt);
+      updateSpectroscopeArm(spectroscopeBeta, betaRot, state.activeNetwork === "BETA" && input.dragging, dt);
+    } else {
+      updateSpectroscopeArm(spectroscope, rotInput, input.dragging, dt);
+    }
+
+    const activeArm = getActiveArm();
+
+    // Radial Probe Collector control along active Spectroscope Arm (W/S or Up/Down)
     let radialInput = 0;
     if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) radialInput += 1;
     if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) radialInput -= 1;
 
-    probe.thrusting = radialInput !== 0 || rotInput !== 0 || input.dragging;
+    probe.thrusting = radialInput !== 0 || rotInput !== 0 || betaDirectRot !== 0 || input.dragging;
     if (radialInput !== 0 && state.dashActive <= 0) {
       probe.radialVel += radialInput * 680 * dt;
     }
@@ -1619,7 +1716,7 @@
 
     const prevX = probe.x;
     const prevY = probe.y;
-    probe.angle = spectroscope.angle;
+    probe.angle = activeArm.angle;
     probe.x = CX + Math.cos(probe.angle) * probe.radius;
     probe.y = CY + Math.sin(probe.angle) * probe.radius;
     probe.vx = (probe.x - prevX) / Math.max(dt, 0.001);
@@ -2307,10 +2404,12 @@
       const ring = rings[rec.ringIndex];
       const lockRadius = Math.hypot(rec.x - CX, rec.y - CY) || ring.radius;
       const band = SPECTRAL_BANDS[rec.band];
-      const diff = shortestAngleDiff(spectroscope.angle, rec.targetAngle);
+      const netArm = state.dualNetworks && rec.network === "BETA" ? spectroscopeBeta : spectroscope;
+      const isBetaStandby = state.dualNetworks && rec.network === "BETA" && !state.alphaCompleted;
+      const diff = shortestAngleDiff(netArm.angle, rec.targetAngle);
       const absDiff = Math.abs(diff);
-      const inTol = absDiff <= rec.toleranceRad;
-      const nearTol = !inTol && absDiff <= rec.toleranceRad * 2.6;
+      const inTol = !isBetaStandby && absDiff <= rec.toleranceRad;
+      const nearTol = !isBetaStandby && !inTol && absDiff <= rec.toleranceRad * 2.6;
 
       // Tolerance wedge zone anchored to the lock's exact target alignment
       const startA = rec.targetAngle - rec.toleranceRad;
@@ -2319,6 +2418,8 @@
         ? "rgba(74, 222, 128, 0.22)"
         : nearTol
         ? "rgba(251, 191, 36, 0.14)"
+        : isBetaStandby
+        ? "rgba(232, 121, 249, 0.04)"
         : "rgba(148, 163, 184, 0.06)";
       ctx.beginPath();
       ctx.moveTo(CX, CY);
@@ -2360,10 +2461,11 @@
     const boxX = 16;
     const boxY = 14;
     const boxW = 316;
-    const boxH = 74;
+    const boxH = state.dualNetworks ? 98 : 74;
 
     const hasWarn = state.lockWarningTimer > 0;
     const beamHitLock = state.beamHitTarget && state.beamHitTarget.type === "LOCK" ? state.beamHitTarget.entity : null;
+    const activeArm = getActiveArm();
 
     ctx.save();
     ctx.fillStyle = hasWarn ? "rgba(42, 10, 16, 0.92)" : "rgba(8, 12, 24, 0.9)";
@@ -2384,97 +2486,153 @@
       boxY + 13
     );
 
-    // Continuous visible spectrum bar (Blue -> Green -> Yellow -> Red)
+    // Continuous visible spectrum bar (single or dual-network stacked absorption bars)
     const barX = boxX + 10;
-    const barY = boxY + 23;
     const barW = boxW - 20;
-    const barH = 16;
-    const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-    grad.addColorStop(0.0, "#1d4ed8");
-    grad.addColorStop(0.22, "#3b82f6"); // Oxygen Blue
-    grad.addColorStop(0.42, "#22c55e"); // Carbon Green
-    grad.addColorStop(0.66, "#facc15"); // Helium Yellow
-    grad.addColorStop(0.88, "#ef4444"); // Hydrogen Red
-    grad.addColorStop(1.0, "#991b1b");
-    ctx.fillStyle = grad;
-    ctx.fillRect(barX, barY, barW, barH);
 
-    // Subtle dark overlay so bright coloured elemental spectral lines pop clearly
-    ctx.fillStyle = "rgba(3, 6, 15, 0.42)";
-    ctx.fillRect(barX, barY, barW, barH);
+    if (state.dualNetworks) {
+      const patterns = [
+        { id: "ALPHA", label: "ALPHA [A]", color: "#38bdf8", y: boxY + 24, h: 12 },
+        { id: "BETA", label: "BETA [B]", color: "#e879f9", y: boxY + 49, h: 12 }
+      ];
+      patterns.forEach((pat) => {
+        const isNetActive = state.activeNetwork === pat.id;
+        ctx.fillStyle = isNetActive ? pat.color : "#64748b";
+        ctx.font = "bold 8px Consolas, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(pat.label, barX, pat.y - 2);
 
-    // Visible coloured spectral lines for all 4 elements + active target alignment markers
-    BAND_ORDER.forEach((bandId) => {
-      const band = SPECTRAL_BANDS[bandId];
-      const lx = barX + band.spectrumPos * barW;
+        const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+        grad.addColorStop(0.0, "#1d4ed8");
+        grad.addColorStop(0.22, "#3b82f6");
+        grad.addColorStop(0.42, "#22c55e");
+        grad.addColorStop(0.66, "#facc15");
+        grad.addColorStop(0.88, "#ef4444");
+        grad.addColorStop(1.0, "#991b1b");
+        ctx.fillStyle = grad;
+        ctx.fillRect(barX, pat.y, barW, pat.h);
 
-      // Coloured spectral line
-      ctx.fillStyle = band.color;
-      ctx.fillRect(lx - 1.5, barY, 3, barH);
+        ctx.fillStyle = isNetActive ? "rgba(3, 6, 15, 0.36)" : "rgba(3, 6, 15, 0.65)";
+        ctx.fillRect(barX, pat.y, barW, pat.h);
 
-      // Selected filter alignment marker (bottom triangle)
-      if (state.activeBand === bandId) {
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.moveTo(lx, barY + barH + 1);
-        ctx.lineTo(lx - 4, barY + barH + 7);
-        ctx.lineTo(lx + 4, barY + barH + 7);
-        ctx.closePath();
-        ctx.fill();
-      }
-    });
+        ctx.strokeStyle = isNetActive ? pat.color : "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = isNetActive ? 1.5 : 1;
+        ctx.strokeRect(barX, pat.y, barW, pat.h);
 
-    // Dark absorption notches + top target alignment markers for current sector's Elemental Locks
-    const reqLock = state.phase === "PLAYING" ? getRequiredTutorialLock() : null;
-    receptors.forEach((rec) => {
-      const band = SPECTRAL_BANDS[rec.band];
-      const lx = barX + band.spectrumPos * barW;
+        // Network-specific absorption line notches & pins
+        receptors
+          .filter((r) => r.network === pat.id)
+          .forEach((rec) => {
+            const band = SPECTRAL_BANDS[rec.band];
+            const lx = barX + band.spectrumPos * barW;
+            ctx.fillStyle = rec.locked ? "#fde047" : band.color;
+            ctx.fillRect(lx - 1.5, pat.y, 3, pat.h);
+            if (!rec.locked) {
+              ctx.fillStyle = "#02040a";
+              ctx.fillRect(lx - 0.8, pat.y + 2, 1.6, pat.h - 4);
+            }
+          });
+      });
 
-      // Dark absorption line notch inside spectrum
-      if (!rec.locked) {
-        ctx.fillStyle = "#02040a";
-        ctx.fillRect(lx - 1, barY + 2, 2, barH - 4);
-      }
-
-      // Top target alignment marker pin
-      ctx.fillStyle = rec.locked ? "#fde047" : band.color;
+      const activeBandObj = SPECTRAL_BANDS[state.activeBand];
+      const activeLx = barX + activeBandObj.spectrumPos * barW;
+      ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.moveTo(lx, barY - 1);
-      ctx.lineTo(lx - 4, barY - 7);
-      ctx.lineTo(lx + 4, barY - 7);
+      ctx.moveTo(activeLx, boxY + 62);
+      ctx.lineTo(activeLx - 4, boxY + 68);
+      ctx.lineTo(activeLx + 4, boxY + 68);
       ctx.closePath();
       ctx.fill();
+    } else {
+      const barY = boxY + 23;
+      const barH = 16;
+      const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      grad.addColorStop(0.0, "#1d4ed8");
+      grad.addColorStop(0.22, "#3b82f6"); // Oxygen Blue
+      grad.addColorStop(0.42, "#22c55e"); // Carbon Green
+      grad.addColorStop(0.66, "#facc15"); // Helium Yellow
+      grad.addColorStop(0.88, "#ef4444"); // Hydrogen Red
+      grad.addColorStop(1.0, "#991b1b");
+      ctx.fillStyle = grad;
+      ctx.fillRect(barX, barY, barW, barH);
 
-      // Highlight required target line during tutorial OR glowing bridge when spectroscope beam connects
-      if ((reqLock && reqLock.id === rec.id) || (beamHitLock && beamHitLock.id === rec.id)) {
-        const isConnected = beamHitLock && beamHitLock.id === rec.id;
-        ctx.strokeStyle = isConnected
-          ? rec.band === state.activeBand
-            ? "#4ade80"
-            : "#ef4444"
-          : "#ffffff";
-        ctx.lineWidth = 1.8;
-        ctx.strokeRect(lx - 5, barY - 3, 10, barH + 6);
+      // Subtle dark overlay so bright coloured elemental spectral lines pop clearly
+      ctx.fillStyle = "rgba(3, 6, 15, 0.42)";
+      ctx.fillRect(barX, barY, barW, barH);
 
-        if (reqLock && reqLock.id === rec.id && !rec.locked) {
+      // Visible coloured spectral lines for all 4 elements + active target alignment markers
+      BAND_ORDER.forEach((bandId) => {
+        const band = SPECTRAL_BANDS[bandId];
+        const lx = barX + band.spectrumPos * barW;
+
+        // Coloured spectral line
+        ctx.fillStyle = band.color;
+        ctx.fillRect(lx - 1.5, barY, 3, barH);
+
+        // Selected filter alignment marker (bottom triangle)
+        if (state.activeBand === bandId) {
           ctx.fillStyle = "#ffffff";
-          ctx.font = "bold 8px Consolas, monospace";
-          ctx.textAlign = "center";
-          ctx.fillText("TARGET", lx, barY - 8);
+          ctx.beginPath();
+          ctx.moveTo(lx, barY + barH + 1);
+          ctx.lineTo(lx - 4, barY + barH + 7);
+          ctx.lineTo(lx + 4, barY + barH + 7);
+          ctx.closePath();
+          ctx.fill();
         }
-      }
-    });
+      });
+
+      // Dark absorption notches + top target alignment markers for current sector's Elemental Locks
+      const reqLock = state.phase === "PLAYING" ? getRequiredTutorialLock() : null;
+      receptors.forEach((rec) => {
+        const band = SPECTRAL_BANDS[rec.band];
+        const lx = barX + band.spectrumPos * barW;
+
+        // Dark absorption line notch inside spectrum
+        if (!rec.locked) {
+          ctx.fillStyle = "#02040a";
+          ctx.fillRect(lx - 1, barY + 2, 2, barH - 4);
+        }
+
+        // Top target alignment marker pin
+        ctx.fillStyle = rec.locked ? "#fde047" : band.color;
+        ctx.beginPath();
+        ctx.moveTo(lx, barY - 1);
+        ctx.lineTo(lx - 4, barY - 7);
+        ctx.lineTo(lx + 4, barY - 7);
+        ctx.closePath();
+        ctx.fill();
+
+        // Highlight required target line during tutorial OR glowing bridge when spectroscope beam connects
+        if ((reqLock && reqLock.id === rec.id) || (beamHitLock && beamHitLock.id === rec.id)) {
+          const isConnected = beamHitLock && beamHitLock.id === rec.id;
+          ctx.strokeStyle = isConnected
+            ? rec.band === state.activeBand
+              ? "#4ade80"
+              : "#ef4444"
+            : "#ffffff";
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(lx - 5, barY - 3, 10, barH + 6);
+
+          if (reqLock && reqLock.id === rec.id && !rec.locked) {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 8px Consolas, monospace";
+            ctx.textAlign = "center";
+            ctx.fillText("TARGET", lx, barY - 8);
+          }
+        }
+      });
+    }
 
     // Alignment tolerance status footer inside Spectrum Display
-    const near = spectroscope.nearestReceptor;
-    const aligned = spectroscope.alignedReceptor;
+    const near = activeArm.nearestReceptor;
+    const aligned = activeArm.alignedReceptor;
     let statusText = "ALL LOCKS SEALED";
     let statusColor = "#fde047";
     if (hasWarn && state.lastWarningMessage) {
       statusText = state.lastWarningMessage.slice(0, 44);
       statusColor = "#fca5a5";
     } else if (near) {
-      const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+      const errDeg = Math.abs((activeArm.nearestDiff * 180) / Math.PI).toFixed(1);
       const tolDeg = near.toleranceDeg.toFixed(1);
       const nearBand = SPECTRAL_BANDS[near.band];
       if (aligned && state.activeBand === aligned.band) {
@@ -2485,14 +2643,14 @@
         statusColor = nearBand.color;
       } else {
         statusText = `TARGET: ${nearBand.name} Δ${errDeg}° (TOL ±${tolDeg}°)`;
-        statusColor = Math.abs(spectroscope.nearestDiff) <= near.toleranceRad * 2.5 ? "#fde68a" : "#94a3b8";
+        statusColor = Math.abs(activeArm.nearestDiff) <= near.toleranceRad * 2.5 ? "#fde68a" : "#94a3b8";
       }
     }
 
     ctx.fillStyle = statusColor;
     ctx.font = "bold 10px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText(statusText, boxX + 9, boxY + 63);
+    ctx.fillText(statusText, boxX + 9, boxY + (state.dualNetworks ? 88 : 63));
 
     ctx.restore();
   }
@@ -2822,6 +2980,115 @@
     ctx.restore();
   }
 
+  function drawDualNetworkTelemetry(nowSec) {
+    if (!state.dualNetworks || state.phase !== "PLAYING") return;
+
+    const cfg = currentSector.dualNetworks;
+    const boxW = 310;
+    const boxH = 122;
+    const boxX = WIDTH - boxW - 16;
+    const boxY = 14;
+
+    const alphaLocks = receptors.filter((r) => r.network === "ALPHA");
+    const betaLocks = receptors.filter((r) => r.network === "BETA");
+    const alphaDoneCount = alphaLocks.filter((r) => r.locked).length;
+    const betaDoneCount = betaLocks.filter((r) => r.locked).length;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(6, 9, 19, 0.88)";
+    ctx.strokeStyle = state.alphaCompleted ? "rgba(232, 121, 249, 0.72)" : "rgba(56, 189, 248, 0.72)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`DUAL SPECTRUM CHAMBER // LVL ${currentSector.id}`, boxX + 10, boxY + 16);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = state.timeRemaining !== null && state.timeRemaining <= 15 ? "#fb7185" : "#cbd5e1";
+    ctx.fillText(
+      state.timeRemaining !== null ? `TIME: ${formatTimer(state.timeRemaining)}` : "",
+      boxX + boxW - 10,
+      boxY + 16
+    );
+
+    const rows = [
+      {
+        id: "ALPHA",
+        label: "ALPHA [A]",
+        color: cfg.alpha.color,
+        locks: alphaLocks,
+        done: alphaDoneCount,
+        status: state.alphaCompleted ? "SOLVED ✓" : state.activeNetwork === "ALPHA" ? "ACTIVE" : "PAUSED",
+        y: boxY + 26
+      },
+      {
+        id: "BETA",
+        label: "BETA  [B]",
+        color: cfg.beta.color,
+        locks: betaLocks,
+        done: betaDoneCount,
+        status:
+          betaDoneCount === betaLocks.length
+            ? "SOLVED ✓"
+            : !state.alphaCompleted
+            ? "STANDBY"
+            : state.activeNetwork === "BETA"
+            ? "ACTIVE"
+            : "READY",
+        y: boxY + 61
+      }
+    ];
+
+    rows.forEach((row) => {
+      const isFocused = state.activeNetwork === row.id;
+      ctx.fillStyle = isFocused ? "rgba(30, 41, 59, 0.9)" : "rgba(15, 23, 42, 0.72)";
+      ctx.strokeStyle = isFocused ? row.color : "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = isFocused ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.roundRect(boxX + 10, row.y, boxW - 20, 29, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = row.color;
+      ctx.font = "bold 10px Consolas, monospace";
+      ctx.fillText(`${row.label} (${row.done}/${row.locks.length})`, boxX + 18, row.y + 12);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = row.status.includes("SOLVED")
+        ? "#4ade80"
+        : row.status === "ACTIVE"
+        ? "#fde047"
+        : "#94a3b8";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.fillText(row.status, boxX + boxW - 18, row.y + 12);
+
+      // Pattern chips for this network
+      let chipX = boxX + 18;
+      row.locks.forEach((rec) => {
+        const b = SPECTRAL_BANDS[rec.band];
+        ctx.fillStyle = rec.locked ? "#4ade80" : b.core;
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "left";
+        const tag = rec.locked ? `✓${b.symbol}` : `[${b.key}]${b.symbol}`;
+        ctx.fillText(tag, chipX, row.y + 24);
+        chipX += 42;
+      });
+    });
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "8.5px Consolas, monospace";
+    ctx.fillText("ACTIVE: A/D/DRAG  |  BETA: J/L  |  SWITCH: TAB", boxX + 10, boxY + 111);
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -3113,105 +3380,135 @@
       ctx.restore();
     });
 
-    // Spectroscope Optical Arm, Target-Angle Arc & Probe Collector
+    // Spectroscope Optical Arm(s), Target-Angle Arc & Probe Collector
     if (state.phase === "PLAYING" || state.phase === "PAUSED") {
       const activeBand = SPECTRAL_BANDS[state.activeBand];
-      const aligned = spectroscope.alignedReceptor;
-      const isBandMatched = aligned && aligned.band === state.activeBand;
+      const activeArm = getActiveArm();
 
-      // 1. Target-Angle Arc toward nearest unlocked Receptor
-      if (spectroscope.nearestReceptor) {
-        const near = spectroscope.nearestReceptor;
-        const arcR = 76;
-        const startA = spectroscope.angle;
-        const endA = spectroscope.angle + spectroscope.nearestDiff;
+      const drawSingleSpectroscopeArm = (arm, networkId, isPrimaryControlled) => {
+        const aligned = arm.alignedReceptor;
+        const isBandMatched = aligned && aligned.band === state.activeBand;
+        const netColor = networkId === "BETA" ? "#e879f9" : "#38bdf8";
+
+        // 1. Target-Angle Arc toward nearest unlocked Receptor in this network
+        if (arm.nearestReceptor && (isPrimaryControlled || state.dualNetworks)) {
+          const arcR = networkId === "BETA" ? 64 : 76;
+          const startA = arm.angle;
+          const endA = arm.angle + arm.nearestDiff;
+          ctx.save();
+          ctx.globalAlpha = isPrimaryControlled ? 1 : 0.45;
+          ctx.strokeStyle = aligned
+            ? isBandMatched
+              ? "#4ade80"
+              : SPECTRAL_BANDS[aligned.band].color
+            : state.dualNetworks
+            ? netColor
+            : "rgba(251, 191, 36, 0.55)";
+          ctx.lineWidth = aligned ? 3.5 : 2;
+          ctx.beginPath();
+          ctx.arc(CX, CY, arcR, startA, endA, arm.nearestDiff < 0);
+          ctx.stroke();
+
+          if (isPrimaryControlled) {
+            const degStr = `${Math.round(radToDeg(arm.angle))}°`;
+            const errDeg = Math.abs((arm.nearestDiff * 180) / Math.PI).toFixed(1);
+            const tolDeg = arm.nearestReceptor.toleranceDeg.toFixed(1);
+            const dirHint =
+              currentSector.isTutorial && !aligned
+                ? arm.nearestDiff >= 0
+                  ? " ↻ D"
+                  : " ↺ A"
+                : "";
+            const netPrefix = state.dualNetworks ? `[${networkId === "BETA" ? "B" : "A"}] ` : "";
+            ctx.fillStyle = aligned ? "#86efac" : "#fde68a";
+            ctx.font = "bold 11px Consolas, monospace";
+            ctx.textAlign = "center";
+            ctx.fillText(
+              aligned
+                ? `${netPrefix}${degStr} IN TOL (±${tolDeg}°)`
+                : `${netPrefix}${degStr} (Δ${errDeg}° / ±${tolDeg}°)${dirHint}`,
+              CX,
+              CY - currentSector.starRadius - 26
+            );
+          }
+          ctx.restore();
+        }
+
+        // 2. Twin Antique Brass Spectroscope Rails
         ctx.save();
-        ctx.strokeStyle = aligned
-          ? isBandMatched
+        ctx.globalAlpha = isPrimaryControlled ? 1 : 0.62;
+        ctx.translate(CX, CY);
+        ctx.rotate(arm.angle);
+
+        const railStart = currentSector.starRadius + 14;
+        const railEnd = arm.armLength;
+
+        ctx.strokeStyle = state.dualNetworks ? netColor : "rgba(217, 119, 6, 0.52)";
+        ctx.lineWidth = isPrimaryControlled ? 2.2 : 1.6;
+        ctx.beginPath();
+        ctx.moveTo(railStart, -5);
+        ctx.lineTo(railEnd, -3);
+        ctx.moveTo(railStart, 5);
+        ctx.lineTo(railEnd, 3);
+        ctx.stroke();
+
+        // Optical calibration beam clipped cleanly at sprite collision point (or arm tip)
+        const beamEnd = isPrimaryControlled && state.beamHitTarget ? state.beamHitTarget.dist : railEnd;
+        ctx.strokeStyle =
+          isPrimaryControlled && state.lockWarningTimer > 0
+            ? "#ef4444"
+            : isBandMatched
             ? "#4ade80"
-            : SPECTRAL_BANDS[aligned.band].color
-          : "rgba(251, 191, 36, 0.55)";
-        ctx.lineWidth = aligned ? 3.5 : 2;
+            : aligned
+            ? SPECTRAL_BANDS[aligned.band].color
+            : state.dualNetworks
+            ? netColor
+            : activeBand.glow;
+        ctx.lineWidth = arm.confirmFlash > 0 ? 7 : isBandMatched ? 3.2 : 1.8;
+        if (!isBandMatched && arm.confirmFlash <= 0) {
+          ctx.setLineDash([6, 6]);
+        }
         ctx.beginPath();
-        ctx.arc(CX, CY, arcR, startA, endA, spectroscope.nearestDiff < 0);
+        ctx.moveTo(railStart, 0);
+        ctx.lineTo(beamEnd, 0);
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        // Azimuth & error readout near hub (+ directional coaching in Training Room)
-        const degStr = `${Math.round(radToDeg(spectroscope.angle))}°`;
-        const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
-        const tolDeg = spectroscope.nearestReceptor.toleranceDeg.toFixed(1);
-        const dirHint =
-          currentSector.isTutorial && !aligned
-            ? spectroscope.nearestDiff >= 0
-              ? " ↻ D"
-              : " ↺ A"
-            : "";
-        ctx.fillStyle = aligned ? "#86efac" : "#fde68a";
-        ctx.font = "bold 11px Consolas, monospace";
-        ctx.textAlign = "center";
-        ctx.fillText(
-          aligned ? `${degStr} IN TOL (±${tolDeg}°)` : `${degStr} (Δ${errDeg}° / ±${tolDeg}°)${dirHint}`,
-          CX,
-          CY - currentSector.starRadius - 26
-        );
+        if (isPrimaryControlled && state.beamHitTarget) {
+          ctx.fillStyle = isBandMatched ? "#4ade80" : activeBand.core;
+          ctx.beginPath();
+          ctx.arc(beamEnd, 0, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (state.dualNetworks) {
+          ctx.fillStyle = netColor;
+          ctx.font = "bold 9px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(networkId === "BETA" ? "[B]" : "[A]", railEnd - 14, -10);
+        }
+
+        // Vernier tick marks along brass arm
+        ctx.strokeStyle = "rgba(253, 230, 138, 0.35)";
+        ctx.lineWidth = 1;
+        for (let r = railStart + 20; r < railEnd; r += 26) {
+          ctx.beginPath();
+          ctx.moveTo(r, -4);
+          ctx.lineTo(r, 4);
+          ctx.stroke();
+        }
         ctx.restore();
+      };
+
+      if (state.dualNetworks) {
+        drawSingleSpectroscopeArm(spectroscope, "ALPHA", state.activeNetwork === "ALPHA");
+        drawSingleSpectroscopeArm(spectroscopeBeta, "BETA", state.activeNetwork === "BETA");
+      } else {
+        drawSingleSpectroscopeArm(spectroscope, "ALPHA", true);
       }
 
-      // 2. Twin Antique Brass Spectroscope Rails
-      ctx.save();
-      ctx.translate(CX, CY);
-      ctx.rotate(spectroscope.angle);
-
-      const railStart = currentSector.starRadius + 14;
-      const railEnd = spectroscope.armLength;
-
-      ctx.strokeStyle = "rgba(217, 119, 6, 0.52)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(railStart, -5);
-      ctx.lineTo(railEnd, -3);
-      ctx.moveTo(railStart, 5);
-      ctx.lineTo(railEnd, 3);
-      ctx.stroke();
-
-      // Optical calibration beam clipped cleanly at sprite collision point (or arm tip)
-      const beamEnd = state.beamHitTarget ? state.beamHitTarget.dist : railEnd;
-      ctx.strokeStyle =
-        state.lockWarningTimer > 0
-          ? "#ef4444"
-          : isBandMatched
-          ? "#4ade80"
-          : aligned
-          ? SPECTRAL_BANDS[aligned.band].color
-          : activeBand.glow;
-      ctx.lineWidth = spectroscope.confirmFlash > 0 ? 7 : isBandMatched ? 3.2 : 1.8;
-      if (!isBandMatched && spectroscope.confirmFlash <= 0) {
-        ctx.setLineDash([6, 6]);
-      }
-      ctx.beginPath();
-      ctx.moveTo(railStart, 0);
-      ctx.lineTo(beamEnd, 0);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Contact flare where spectroscope beam intersects a sprite
-      if (state.beamHitTarget) {
-        ctx.fillStyle = isBandMatched ? "#4ade80" : activeBand.core;
-        ctx.beginPath();
-        ctx.arc(beamEnd, 0, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Vernier tick marks along brass arm
-      ctx.strokeStyle = "rgba(253, 230, 138, 0.35)";
-      ctx.lineWidth = 1;
-      for (let r = railStart + 20; r < railEnd; r += 26) {
-        ctx.beginPath();
-        ctx.moveTo(r, -4);
-        ctx.lineTo(r, 4);
-        ctx.stroke();
-      }
-      ctx.restore();
+      const aligned = activeArm.alignedReceptor;
+      const isBandMatched = aligned && aligned.band === state.activeBand;
 
       // 3. Target-Angle Lock Brackets around aligned Receptor
       if (aligned) {
@@ -3325,10 +3622,11 @@
       ctx.restore();
     });
 
-    // In-canvas engraved Spectrum Display + Training Room Tutorial Guide + Tide Telemetry
+    // In-canvas engraved Spectrum Display + Training Room Tutorial Guide + Tide / Dual Network Telemetry
     drawSpectrumDisplay();
     drawTutorialGuide(nowSec);
     drawTideTelemetry(nowSec);
+    drawDualNetworkTelemetry(nowSec);
 
     ctx.restore();
 
@@ -3392,7 +3690,7 @@
       }
       const curAngle = Math.atan2(input.mouseY - CY, input.mouseX - CX);
       const delta = shortestAngleDiff(input.lastDragAngle, curAngle);
-      spectroscope.targetAngle += delta;
+      getActiveArm().targetAngle += delta;
       input.lastDragAngle = curAngle;
     }
   }
@@ -3443,7 +3741,7 @@
   );
 
   window.addEventListener("keydown", (evt) => {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(evt.code)) {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(evt.code)) {
       evt.preventDefault();
     }
     if (evt.code === "Enter" && state.phase === "PLAYING") {
@@ -3459,6 +3757,7 @@
     else if (evt.code === "Digit4") setActiveBand("CARBON");
     else if (evt.code === "KeyQ") cycleBand(-1);
     else if (evt.code === "KeyE") cycleBand(1);
+    else if (evt.code === "Tab" && state.dualNetworks && state.phase === "PLAYING") switchActiveNetwork();
     else if (
       (evt.code === "Enter" || evt.code === "Space") &&
       state.phase === "TUTORIAL_PREVIEW" &&
@@ -3610,12 +3909,17 @@
     tideTimer: Number(state.tideTimer.toFixed(2)),
     tideCycleCount: state.tideCycleCount,
     currentTideFactor: Number(state.currentTideFactor.toFixed(3)),
+    dualNetworks: state.dualNetworks,
+    activeNetwork: state.activeNetwork,
+    alphaCompleted: state.alphaCompleted,
     spectroscopeAngle: Number(spectroscope.angle.toFixed(4)),
+    betaAngle: Number(spectroscopeBeta.angle.toFixed(4)),
     ringSpeeds: rings.map((r) => Number(r.speed.toFixed(3))),
     ringBaseSpeeds: rings.map((r) => Number(r.baseSpeed.toFixed(3))),
     receptorAngles: receptors.map((r) => Number(r.angle.toFixed(4))),
     receptors: receptors.map((r) => ({
       band: r.band,
+      network: r.network,
       angle: Number(r.angle.toFixed(4)),
       locked: r.locked
     }))

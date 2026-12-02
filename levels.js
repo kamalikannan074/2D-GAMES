@@ -152,36 +152,41 @@
     {
       id: 3,
       roman: "III",
-      name: "PRISM REFRACTORY",
-      difficulty: "Challenging",
+      name: "DUAL SPECTRUM CHAMBER",
+      difficulty: "Medium to Hard",
       isTutorial: false,
-      kicker: "SECTOR III / V — CARBON ABSORPTION & PRISMS",
+      timeLimit: 90,
+      dualNetworks: {
+        enabled: true,
+        alpha: { id: "ALPHA", label: "NETWORK ALPHA", color: "#38bdf8", patternDesc: "H · O · C" },
+        beta: { id: "BETA", label: "NETWORK BETA", color: "#e879f9", patternDesc: "He · C" }
+      },
+      kicker: "LEVEL 3 / 5 — MEDIUM TO HARD // DUAL SPECTRUM NETWORKS",
       briefing:
-        "Carbon [4] Green Elemental Locks activated with tighter ±4.5° alignment tolerance. Align precisely with each marker before confirming.",
+        "Two independent spectroscope networks operate in sequence. Solve Network ALPHA (Cyan: H, O, C) first, then Network BETA (Violet: He, C). Use [A/D] or Drag on the active arm, [J/L] to pre-aim Beta, and [Tab] to switch focus.",
       starRadius: 42,
       rings: [
-        { radius: 118, speed: -0.22, tickCount: 24 },
-        { radius: 192, speed: 0.16, tickCount: 36 },
-        { radius: 262, speed: -0.11, tickCount: 48 }
+        { radius: 118, speed: -0.24, tickCount: 24 },
+        { radius: 192, speed: 0.19, tickCount: 36 },
+        { radius: 262, speed: -0.15, tickCount: 48 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.0, targetAngle: 0.0, toleranceDeg: 4.5, band: "CARBON", maxEnergy: 4 },
-        { ringIndex: 1, angle: 2.0, targetAngle: 2.0, toleranceDeg: 4.5, band: "OXYGEN", maxEnergy: 4 },
-        { ringIndex: 2, angle: 3.9, targetAngle: 3.9, toleranceDeg: 4.5, band: "HYDROGEN", maxEnergy: 5 },
-        { ringIndex: 2, angle: 5.7, targetAngle: 5.7, toleranceDeg: 4.5, band: "CARBON", maxEnergy: 4 },
-        { ringIndex: 1, angle: 4.4, targetAngle: 4.4, toleranceDeg: 4.5, band: "HELIUM", maxEnergy: 4 }
+        { ringIndex: 0, angle: 0.2, targetAngle: 0.2, toleranceDeg: 4.4, band: "HYDROGEN", maxEnergy: 3, network: "ALPHA", epicycleRadius: 10, epicycleSpeed: -0.9 },
+        { ringIndex: 1, angle: 2.2, targetAngle: 2.2, toleranceDeg: 4.4, band: "OXYGEN", maxEnergy: 3, network: "ALPHA", epicycleRadius: 12, epicycleSpeed: 0.85 },
+        { ringIndex: 2, angle: 4.2, targetAngle: 4.2, toleranceDeg: 4.4, band: "CARBON", maxEnergy: 3, network: "ALPHA", epicycleRadius: 12, epicycleSpeed: -0.8 },
+        { ringIndex: 1, angle: 5.2, targetAngle: 5.2, toleranceDeg: 4.2, band: "HELIUM", maxEnergy: 3, network: "BETA", epicycleRadius: 13, epicycleSpeed: 1.05 },
+        { ringIndex: 2, angle: 1.3, targetAngle: 1.3, toleranceDeg: 4.2, band: "CARBON", maxEnergy: 3, network: "BETA", epicycleRadius: 13, epicycleSpeed: -1.0 }
       ],
       prisms: [
         { ringIndex: 0, angle: 3.14, speedOffset: 0.0 },
         { ringIndex: 1, angle: 0.8, speedOffset: 0.04 }
       ],
       asteroids: [
-        { ringIndex: 1, angle: 3.2, speedOffset: -0.05, size: 36, hp: 3 },
-        { ringIndex: 2, angle: 1.3, speedOffset: 0.04, size: 38, hp: 3 },
+        { ringIndex: 1, angle: 3.2, speedOffset: -0.05, size: 34, hp: 2 },
         { ringIndex: 2, angle: 4.8, speedOffset: 0.04, size: 34, hp: 2 }
       ],
       sweepers: { count: 0, speed: 0, length: 0 },
-      drones: { count: 1, speed: 78 },
+      drones: { count: 0, speed: 0 },
       photonInterval: 2.1,
       maxPhotons: 7
     },
