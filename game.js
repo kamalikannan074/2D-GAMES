@@ -329,6 +329,12 @@
     dualNetworks: false,
     activeNetwork: "ALPHA",
     alphaCompleted: false,
+    completedChannels: 0,
+    totalChannels: 2,
+    channels: {
+      ALPHA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 },
+      BETA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 }
+    },
     timeRemaining: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
@@ -516,6 +522,12 @@
     state.dualNetworks = Boolean(currentSector.dualNetworks && currentSector.dualNetworks.enabled);
     state.activeNetwork = "ALPHA";
     state.alphaCompleted = false;
+    state.completedChannels = 0;
+    state.totalChannels = state.dualNetworks ? 2 : 1;
+    state.channels = {
+      ALPHA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 },
+      BETA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 }
+    };
 
     probe.radius = startRadius;
     probe.radialVel = 0;
@@ -730,10 +742,20 @@
     const progressPct = Math.min(100, Math.round((currentEnergy / totalEnergy) * 100));
 
     hudReceptorsText.textContent = `${lockedCount} / ${receptors.length}`;
-    hudObjectiveText.textContent =
-      lockedCount === receptors.length
-        ? "All Elemental Locks Sealed"
-        : `Seal ${receptors.length - lockedCount} Elemental Lock${receptors.length - lockedCount === 1 ? "" : "s"}`;
+    if (state.dualNetworks) {
+      hudObjectiveText.textContent = `Channels ${state.completedChannels}/${state.totalChannels} — ${
+        state.completedChannels === state.totalChannels
+          ? "Both Networks Validated"
+          : state.channels.ALPHA.validated
+          ? "Alpha Preserved · Solve Beta"
+          : "Solve Network Alpha"
+      }`;
+    } else {
+      hudObjectiveText.textContent =
+        lockedCount === receptors.length
+          ? "All Elemental Locks Sealed"
+          : `Seal ${receptors.length - lockedCount} Elemental Lock${receptors.length - lockedCount === 1 ? "" : "s"}`;
+    }
     hudProgressText.textContent = `${progressPct}%`;
     hudProgressBar.style.width = `${progressPct}%`;
 
@@ -1084,6 +1106,19 @@
       });
     },
 
+    validateChannel(channelId) {
+      const chLocks = receptors.filter((r) => r.network === channelId);
+      if (!chLocks.length) return false;
+      return chLocks.every(
+        (rec) =>
+          rec.locked === true &&
+          rec.energy >= rec.maxEnergy &&
+          rec.validatedBand === rec.band &&
+          rec.validatedErrorDeg !== null &&
+          rec.validatedErrorDeg <= rec.toleranceDeg
+      );
+    },
+
     syncState() {
       const completed = receptors.filter((r) => r.locked);
       state.completedLocks = completed.length;
@@ -1095,6 +1130,33 @@
           state.completedByElement[r.band] += 1;
         }
       });
+
+      if (state.dualNetworks) {
+        const wasAlphaValidated = state.channels.ALPHA.validated;
+        ["ALPHA", "BETA"].forEach((chId) => {
+          const chLocks = receptors.filter((r) => r.network === chId);
+          const ch = state.channels[chId];
+          ch.totalLocks = chLocks.length;
+          ch.completedLocks = chLocks.filter((r) => r.locked).length;
+          const isChValid = this.validateChannel(chId);
+          // Preserve completed channel state once validated
+          ch.completed = ch.completed || isChValid;
+          ch.validated = ch.validated || isChValid;
+        });
+        state.alphaCompleted = state.channels.ALPHA.validated;
+        state.completedChannels =
+          (state.channels.ALPHA.validated ? 1 : 0) + (state.channels.BETA.validated ? 1 : 0);
+
+        if (!wasAlphaValidated && state.channels.ALPHA.validated) {
+          state.channels.ALPHA.flashTimer = 1.2;
+          state.activeNetwork = "BETA";
+          SoundFX.lockReceptor();
+          spawnShockwave(CX, CY, "#38bdf8", 280);
+          spawnShockwave(CX, CY, "#e879f9", 315);
+          addFloatingText(CX, CY - 90, "CHANNEL 1/2 SOLVED — BETA ONLINE!", "#e879f9");
+          setStatusFeed("CHANNEL ALPHA (1/2) PRESERVED — NETWORK BETA ONLINE!");
+        }
+      }
     },
 
     evaluateAlignment(armAngle, locks, networkFilter = null) {
@@ -1178,6 +1240,12 @@
       });
 
       if (state.dualNetworks) {
+        ["ALPHA", "BETA"].forEach((chId) => {
+          const ch = state.channels[chId];
+          if (ch.flashTimer > 0) ch.flashTimer = Math.max(0, ch.flashTimer - dt);
+          if (ch.errorTimer > 0) ch.errorTimer = Math.max(0, ch.errorTimer - dt);
+        });
+
         const alphaEval = this.evaluateAlignment(spectroscope.angle, receptors, "ALPHA");
         spectroscope.nearestReceptor = alphaEval.nearestLock;
         spectroscope.nearestDiff = alphaEval.nearestDiff;
@@ -1187,18 +1255,6 @@
         spectroscopeBeta.nearestReceptor = betaEval.nearestLock;
         spectroscopeBeta.nearestDiff = betaEval.nearestDiff;
         spectroscopeBeta.alignedReceptor = betaEval.alignedLock;
-
-        if (!state.alphaCompleted) {
-          const alphaLocks = receptors.filter((r) => r.network === "ALPHA");
-          if (alphaLocks.length > 0 && alphaLocks.every((r) => r.locked)) {
-            state.alphaCompleted = true;
-            state.activeNetwork = "BETA";
-            SoundFX.lockReceptor();
-            spawnShockwave(CX, CY, "#e879f9", 300);
-            addFloatingText(CX, CY - 90, "NETWORK ALPHA SOLVED — BETA ONLINE!", "#e879f9");
-            setStatusFeed("NETWORK ALPHA SOLVED — NETWORK BETA ONLINE!");
-          }
-        }
         this.updateBeamCollision(getActiveArm().angle);
       } else {
         const evalRes = this.evaluateAlignment(spectroscope.angle, receptors);
@@ -1223,6 +1279,10 @@
       if (lock) {
         lock.warningFlash = 0.58;
       }
+      if (state.dualNetworks) {
+        const chId = lock ? lock.network : state.activeNetwork;
+        if (state.channels[chId]) state.channels[chId].errorTimer = 0.65;
+      }
 
       SoundFX.mismatch();
       spawnBurst(popupX, popupY, "#ef4444", 10, 145);
@@ -1241,6 +1301,14 @@
       if (!receptors.length || receptors.length !== currentSector.receptors.length) return false;
       if (state.completedLocks !== state.totalLocks || state.completedLockIds.length !== state.totalLocks) {
         return false;
+      }
+      if (state.dualNetworks) {
+        return (
+          this.validateChannel("ALPHA") &&
+          this.validateChannel("BETA") &&
+          state.channels.ALPHA.validated &&
+          state.channels.BETA.validated
+        );
       }
       return receptors.every(
         (rec) =>
@@ -1329,6 +1397,9 @@
         lock.lockBurstTimer = 1.15;
         state.campaignCompletedLocks += 1;
         state.score += Math.round(350 * state.combo);
+        if (state.dualNetworks && state.channels[lock.network]) {
+          state.channels[lock.network].flashTimer = 0.75;
+        }
         this.syncState();
         SoundFX.lockReceptor();
         spawnShockwave(lock.x, lock.y, "#fde047", 92);
@@ -2481,7 +2552,11 @@
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
     ctx.fillText(
-      hasWarn ? "! WARNING: INCORRECT LOCK ALIGNMENT !" : `ABSORPTION SPECTRUM // LOCKS ${state.completedLocks}/${state.totalLocks}`,
+      hasWarn
+        ? "! WARNING: INCORRECT LOCK ALIGNMENT !"
+        : state.dualNetworks
+        ? `DUAL SPECTRUM // CHANNELS ${state.completedChannels}/${state.totalChannels} (LOCKS ${state.completedLocks}/${state.totalLocks})`
+        : `ABSORPTION SPECTRUM // LOCKS ${state.completedLocks}/${state.totalLocks}`,
       boxX + 9,
       boxY + 13
     );
@@ -3006,7 +3081,7 @@
     ctx.fillStyle = "#fde68a";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText(`DUAL SPECTRUM CHAMBER // LVL ${currentSector.id}`, boxX + 10, boxY + 16);
+    ctx.fillText(`CHANNELS: ${state.completedChannels}/${state.totalChannels}  //  LVL ${currentSector.id}`, boxX + 10, boxY + 16);
 
     ctx.textAlign = "right";
     ctx.fillStyle = state.timeRemaining !== null && state.timeRemaining <= 15 ? "#fb7185" : "#cbd5e1";
@@ -3045,10 +3120,25 @@
     ];
 
     rows.forEach((row) => {
+      const chState = state.channels[row.id];
+      const hasErr = chState && chState.errorTimer > 0;
+      const hasFlash = chState && chState.flashTimer > 0;
       const isFocused = state.activeNetwork === row.id;
-      ctx.fillStyle = isFocused ? "rgba(30, 41, 59, 0.9)" : "rgba(15, 23, 42, 0.72)";
-      ctx.strokeStyle = isFocused ? row.color : "rgba(148, 163, 184, 0.25)";
-      ctx.lineWidth = isFocused ? 1.5 : 1;
+      ctx.fillStyle = hasErr
+        ? "rgba(69, 10, 10, 0.9)"
+        : hasFlash
+        ? "rgba(6, 78, 59, 0.72)"
+        : isFocused
+        ? "rgba(30, 41, 59, 0.9)"
+        : "rgba(15, 23, 42, 0.72)";
+      ctx.strokeStyle = hasErr
+        ? "#ef4444"
+        : hasFlash
+        ? "#4ade80"
+        : isFocused
+        ? row.color
+        : "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = hasErr || hasFlash || isFocused ? 1.8 : 1;
       ctx.beginPath();
       ctx.roundRect(boxX + 10, row.y, boxW - 20, 29, 5);
       ctx.fill();
@@ -3912,6 +4002,22 @@
     dualNetworks: state.dualNetworks,
     activeNetwork: state.activeNetwork,
     alphaCompleted: state.alphaCompleted,
+    completedChannels: state.completedChannels,
+    totalChannels: state.totalChannels,
+    channels: {
+      ALPHA: {
+        completed: state.channels.ALPHA.completed,
+        validated: state.channels.ALPHA.validated,
+        completedLocks: state.channels.ALPHA.completedLocks,
+        totalLocks: state.channels.ALPHA.totalLocks
+      },
+      BETA: {
+        completed: state.channels.BETA.completed,
+        validated: state.channels.BETA.validated,
+        completedLocks: state.channels.BETA.completedLocks,
+        totalLocks: state.channels.BETA.totalLocks
+      }
+    },
     spectroscopeAngle: Number(spectroscope.angle.toFixed(4)),
     betaAngle: Number(spectroscopeBeta.angle.toFixed(4)),
     ringSpeeds: rings.map((r) => Number(r.speed.toFixed(3))),
