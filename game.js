@@ -33,6 +33,20 @@
   const hudStatusFeed = document.getElementById("hudStatusFeed");
 
   const overlay = document.getElementById("gameOverlay");
+  const menuView = document.getElementById("menuView");
+  const howToPlayView = document.getElementById("howToPlayView");
+  const levelSelectView = document.getElementById("levelSelectView");
+  const statusModalView = document.getElementById("statusModalView");
+
+  const btnStartGame = document.getElementById("btnStartGame");
+  const btnHowToPlay = document.getElementById("btnHowToPlay");
+  const btnLevelSelect = document.getElementById("btnLevelSelect");
+  const btnMenuSound = document.getElementById("btnMenuSound");
+  const btnHowToBack = document.getElementById("btnHowToBack");
+  const btnHowToStart = document.getElementById("btnHowToStart");
+  const levelGrid = document.getElementById("levelGrid");
+  const btnLevelBack = document.getElementById("btnLevelBack");
+
   const overlayKicker = document.getElementById("overlayKicker");
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayDesc = document.getElementById("overlayDesc");
@@ -40,6 +54,7 @@
   const overlayStats = document.getElementById("overlayStats");
   const btnPrimary = document.getElementById("btnPrimary");
   const btnSecondary = document.getElementById("btnSecondary");
+  const btnReturnMenu = document.getElementById("btnReturnMenu");
 
   const btnAudio = document.getElementById("btnAudio");
   const audioIcon = document.getElementById("audioIcon");
@@ -230,7 +245,7 @@
   // 4. CUSTOM STATE VARIABLES & ENTITY COLLECTIONS
   // =========================================================================
   const state = {
-    phase: "TITLE", // TITLE | PLAYING | PAUSED | SECTOR_CLEAR | GAME_OVER | VICTORY
+    phase: "TITLE", // TITLE | HOW_TO_PLAY | LEVEL_SELECT | PLAYING | PAUSED | SECTOR_CLEAR | GAME_OVER | VICTORY
     sectorIndex: 0,
     activeBand: "RUBY",
     integrity: 100,
@@ -289,20 +304,54 @@
   let shockwaves = [];
   let floatingTexts = [];
   let backgroundStars = [];
+  let celestialDust = [];
+  let shootingStars = [];
+  let shootingStarTimer = 1.8;
+  const clearedSectors = loadClearedSectors();
+
+  function loadClearedSectors() {
+    try {
+      const raw = window.localStorage.getItem("g1287_cleared_sectors");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch (_err) {
+      return new Set();
+    }
+  }
+
+  function saveClearedSector(sectorId) {
+    clearedSectors.add(sectorId);
+    try {
+      window.localStorage.setItem("g1287_cleared_sectors", JSON.stringify(Array.from(clearedSectors)));
+    } catch (_err) {
+      // Ignore storage errors in restricted environments
+    }
+  }
 
   // =========================================================================
   // 5. BACKGROUND STARFIELD & SECTOR INITIALIZATION
   // =========================================================================
   function initBackgroundStars() {
     backgroundStars = [];
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 120; i++) {
       backgroundStars.push({
         x: Math.random() * WIDTH,
         y: Math.random() * HEIGHT,
-        r: 0.6 + Math.random() * 1.6,
+        r: 0.6 + Math.random() * 1.7,
         alpha: 0.25 + Math.random() * 0.65,
         twinkleSpeed: 0.8 + Math.random() * 2.2,
         phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    celestialDust = [];
+    for (let i = 0; i < 28; i++) {
+      celestialDust.push({
+        radius: 90 + Math.random() * 260,
+        angle: Math.random() * Math.PI * 2,
+        speed: (Math.random() > 0.5 ? 1 : -1) * (0.04 + Math.random() * 0.08),
+        r: 1.0 + Math.random() * 1.6,
+        alpha: 0.15 + Math.random() * 0.35
       });
     }
   }
@@ -529,20 +578,80 @@
     hudDashText.textContent = state.dashCooldown <= 0 ? "READY" : `${state.dashCooldown.toFixed(1)}s`;
   }
 
+  function renderLevelGrid() {
+    levelGrid.innerHTML = "";
+    SECTORS.forEach((sec, index) => {
+      const uniqueBands = [];
+      sec.receptors.forEach((rec) => {
+        if (!uniqueBands.includes(rec.band)) uniqueBands.push(rec.band);
+      });
+
+      const isCleared = clearedSectors.has(sec.id);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "level-card";
+      card.dataset.sectorIndex = String(index);
+      card.setAttribute("role", "listitem");
+      card.setAttribute("aria-label", `Level ${sec.id}: ${sec.name}`);
+
+      const dotsHtml = uniqueBands
+        .map((bandId) => {
+          const b = SPECTRAL_BANDS[bandId];
+          return `<span class="level-dot" title="${b.wavelengthNm}nm ${b.name}" style="background:${b.color}"></span>`;
+        })
+        .join("");
+
+      card.innerHTML = `
+        <div class="level-card-head">
+          <span class="level-num">LVL ${sec.id}</span>
+          <span class="level-status ${isCleared ? "cleared" : ""}">${isCleared ? "CALIBRATED" : "OPEN"}</span>
+        </div>
+        <div class="level-name">${sec.name}</div>
+        <div class="level-meta">
+          ${sec.rings.length} Brass Rings<br/>
+          ${sec.receptors.length} Elemental Locks
+        </div>
+        <div class="level-bands">${dotsHtml}</div>
+        <div class="level-launch">LAUNCH SECTOR ${sec.roman}</div>
+      `;
+
+      card.addEventListener("click", () => {
+        startSector(index);
+      });
+      levelGrid.appendChild(card);
+    });
+  }
+
   function showOverlay(mode) {
     overlay.classList.add("visible");
+    menuView.classList.add("hidden");
+    howToPlayView.classList.add("hidden");
+    levelSelectView.classList.add("hidden");
+    statusModalView.classList.add("hidden");
+
+    if (mode === "TITLE") {
+      menuView.classList.remove("hidden");
+      return;
+    }
+
+    if (mode === "HOW_TO_PLAY") {
+      howToPlayView.classList.remove("hidden");
+      return;
+    }
+
+    if (mode === "LEVEL_SELECT") {
+      renderLevelGrid();
+      levelSelectView.classList.remove("hidden");
+      return;
+    }
+
+    statusModalView.classList.remove("hidden");
     overlayBriefing.classList.add("hidden");
     overlayStats.classList.add("hidden");
     btnSecondary.classList.add("hidden");
+    btnReturnMenu.classList.add("hidden");
 
-    if (mode === "TITLE") {
-      overlayKicker.textContent = "ORBITAL OBSERVATORY INSTRUMENT // MODEL G1287";
-      overlayTitle.textContent = "G1287: ORRERY SPECTROSCOPE";
-      overlayDesc.textContent =
-        "Pilot the G1287 Spectro-Probe across rotating celestial brass rings. Match your active wavelength filter to calibrate orbiting Receptors, refract beams through Prisms, and harvest Photons.";
-      overlayBriefing.classList.remove("hidden");
-      btnPrimary.textContent = "INITIATE CALIBRATION";
-    } else if (mode === "PAUSED") {
+    if (mode === "PAUSED") {
       overlayKicker.textContent = `SECTOR ${currentSector.roman} // TELEMETRY SUSPENDED`;
       overlayTitle.textContent = "CALIBRATION PAUSED";
       overlayDesc.textContent = currentSector.briefing;
@@ -550,6 +659,7 @@
       btnPrimary.textContent = "RESUME FLIGHT";
       btnSecondary.textContent = "RESTART CAMPAIGN";
       btnSecondary.classList.remove("hidden");
+      btnReturnMenu.classList.remove("hidden");
     } else if (mode === "SECTOR_CLEAR") {
       const nextSector = SECTORS[state.sectorIndex + 1];
       const acc = state.shotsFired > 0 ? Math.round((state.shotsMatched / state.shotsFired) * 100) : 100;
@@ -565,6 +675,7 @@
       `;
       overlayStats.classList.remove("hidden");
       btnPrimary.textContent = `ENTER SECTOR ${nextSector.roman}`;
+      btnReturnMenu.classList.remove("hidden");
     } else if (mode === "GAME_OVER") {
       overlayKicker.textContent = "CRITICAL HULL BREACH // SIGNAL LOST";
       overlayTitle.textContent = "PROBE OFFLINE";
@@ -578,6 +689,7 @@
       btnPrimary.textContent = "RETRY SECTOR";
       btnSecondary.textContent = "RESTART CAMPAIGN";
       btnSecondary.classList.remove("hidden");
+      btnReturnMenu.classList.remove("hidden");
     } else if (mode === "VICTORY") {
       overlayKicker.textContent = "ALL 5 SECTORS HARMONIZED // G1287 ONLINE";
       overlayTitle.textContent = "ORRERY FULLY CALIBRATED";
@@ -590,6 +702,7 @@
       `;
       overlayStats.classList.remove("hidden");
       btnPrimary.textContent = "PLAY NEW CAMPAIGN";
+      btnReturnMenu.classList.remove("hidden");
     }
   }
 
@@ -597,18 +710,36 @@
     overlay.classList.remove("visible");
   }
 
+  function openMenuView(mode) {
+    state.phase = mode;
+    showOverlay(mode);
+  }
+
+  function returnToMainMenu() {
+    input.mouseDown = false;
+    loadSector(0);
+    openMenuView("TITLE");
+    setStatusFeed("MAIN MENU — OBSERVATORY STANDBY");
+  }
+
   // =========================================================================
   // 7. GAMEPLAY ACTIONS & FEEDBACK HELPERS
   // =========================================================================
-  function startNewCampaign() {
+  function startSector(index) {
+    if (!assetsReady) return;
+    input.mouseDown = false;
     state.score = 0;
     state.combo = 1.0;
     state.comboTimer = 0;
     state.integrity = state.maxIntegrity;
     state.spectralCharge = state.maxCharge;
-    loadSector(0);
+    loadSector(index);
     state.phase = "PLAYING";
     hideOverlay();
+  }
+
+  function startNewCampaign() {
+    startSector(0);
   }
 
   function retryCurrentSector() {
@@ -760,8 +891,79 @@
   // =========================================================================
   // 8. MAIN UPDATE SIMULATION LOOP
   // =========================================================================
+  function updateCelestialBackdrop(dt, animateOrrery) {
+    celestialDust.forEach((dust) => {
+      dust.angle += dust.speed * dt;
+    });
+
+    shootingStarTimer -= dt;
+    if (shootingStarTimer <= 0) {
+      shootingStarTimer = 2.6 + Math.random() * 3.2;
+      const startX = Math.random() * WIDTH * 0.8 + WIDTH * 0.1;
+      const startY = Math.random() * HEIGHT * 0.45;
+      const angle = Math.PI * 0.15 + Math.random() * 0.25;
+      shootingStars.push({
+        x: startX,
+        y: startY,
+        vx: Math.cos(angle) * 420,
+        vy: Math.sin(angle) * 420,
+        life: 0.55,
+        maxLife: 0.55
+      });
+    }
+
+    for (let i = shootingStars.length - 1; i >= 0; i--) {
+      const st = shootingStars[i];
+      st.x += st.vx * dt;
+      st.y += st.vy * dt;
+      st.life -= dt;
+      if (st.life <= 0) shootingStars.splice(i, 1);
+    }
+
+    if (!animateOrrery) return;
+
+    rings.forEach((ring) => {
+      ring.rotation += ring.speed * 0.55 * dt;
+    });
+
+    receptors.forEach((rec) => {
+      const ring = rings[rec.ringIndex];
+      rec.angle += ring.speed * 0.55 * dt;
+      rec.x = CX + Math.cos(rec.angle) * ring.radius;
+      rec.y = CY + Math.sin(rec.angle) * ring.radius;
+    });
+
+    prisms.forEach((prism) => {
+      const ring = rings[prism.ringIndex];
+      prism.angle += (ring.speed + prism.speedOffset) * 0.55 * dt;
+      prism.spin += 0.6 * dt;
+      prism.x = CX + Math.cos(prism.angle) * ring.radius;
+      prism.y = CY + Math.sin(prism.angle) * ring.radius;
+    });
+
+    asteroids.forEach((ast) => {
+      const ring = rings[ast.ringIndex];
+      ast.angle += (ring.speed + ast.speedOffset) * 0.55 * dt;
+      ast.spin += ast.spinSpeed * dt;
+      ast.x = CX + Math.cos(ast.angle) * ring.radius;
+      ast.y = CY + Math.sin(ast.angle) * ring.radius;
+    });
+
+    photons.forEach((ph) => {
+      ph.angle += ph.orbitSpeed * dt;
+      ph.bobPhase += dt * 2.4;
+      const r = ph.baseRadius + Math.sin(ph.bobPhase) * 6;
+      ph.x = CX + Math.cos(ph.angle) * r;
+      ph.y = CY + Math.sin(ph.angle) * r;
+    });
+  }
+
   function update(dt) {
     state.wavePhase += dt * 4.5;
+
+    const isMenuState =
+      state.phase === "TITLE" || state.phase === "HOW_TO_PLAY" || state.phase === "LEVEL_SELECT";
+    updateCelestialBackdrop(dt, isMenuState);
 
     if (state.phase !== "PLAYING") return;
 
@@ -1151,6 +1353,7 @@
 
     // 9. Check Sector Clear Condition
     if (receptors.length > 0 && receptors.every((r) => r.locked)) {
+      saveClearedSector(currentSector.id);
       state.score += Math.round(500 + state.integrity * 5);
       SoundFX.sectorClear();
       if (state.sectorIndex + 1 < SECTORS.length) {
@@ -1208,6 +1411,30 @@
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
+    });
+
+    // Orbiting golden celestial dust motes
+    celestialDust.forEach((dust) => {
+      const dx = CX + Math.cos(dust.angle) * dust.radius;
+      const dy = CY + Math.sin(dust.angle) * dust.radius;
+      ctx.fillStyle = `rgba(251, 191, 36, ${dust.alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(dx, dy, dust.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Occasional shooting stars across the observatory sky
+    shootingStars.forEach((st) => {
+      const alpha = Math.max(0, st.life / st.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = "#fde68a";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(st.x, st.y);
+      ctx.lineTo(st.x - st.vx * 0.08, st.y - st.vy * 0.08);
+      ctx.stroke();
+      ctx.restore();
     });
 
     // Subtle astrolabe crosshairs & outer compass frame
@@ -1608,7 +1835,9 @@
     else if (evt.code === "KeyQ") cycleBand(-1);
     else if (evt.code === "KeyE") cycleBand(1);
     else if (evt.code === "ShiftLeft" || evt.code === "ShiftRight") triggerDash();
-    else if (evt.code === "KeyP" || evt.code === "Escape") togglePause();
+    else if (evt.code === "Escape" && (state.phase === "HOW_TO_PLAY" || state.phase === "LEVEL_SELECT")) {
+      openMenuView("TITLE");
+    } else if (evt.code === "KeyP" || evt.code === "Escape") togglePause();
     else if (evt.code === "KeyM") toggleMute();
   });
 
@@ -1622,13 +1851,51 @@
     });
   });
 
+  function syncSoundButtons() {
+    audioIcon.textContent = SoundFX.muted ? "SFX: OFF" : "SFX: ON";
+    btnMenuSound.textContent = SoundFX.muted ? "SOUND: OFF" : "SOUND: ON";
+  }
+
   function toggleMute() {
     SoundFX.muted = !SoundFX.muted;
-    audioIcon.textContent = SoundFX.muted ? "SFX: OFF" : "SFX: ON";
+    syncSoundButtons();
+    if (!SoundFX.muted) {
+      SoundFX.switchBand(state.activeBand);
+    }
+    setStatusFeed(SoundFX.muted ? "AUDIO MUTED" : "AUDIO ONLINE");
   }
 
   btnAudio.addEventListener("click", toggleMute);
+  btnMenuSound.addEventListener("click", toggleMute);
   btnPause.addEventListener("click", togglePause);
+
+  btnStartGame.addEventListener("click", () => {
+    startSector(0);
+  });
+
+  btnHowToPlay.addEventListener("click", () => {
+    openMenuView("HOW_TO_PLAY");
+  });
+
+  btnLevelSelect.addEventListener("click", () => {
+    openMenuView("LEVEL_SELECT");
+  });
+
+  btnHowToBack.addEventListener("click", () => {
+    openMenuView("TITLE");
+  });
+
+  btnHowToStart.addEventListener("click", () => {
+    startSector(0);
+  });
+
+  btnLevelBack.addEventListener("click", () => {
+    openMenuView("TITLE");
+  });
+
+  btnReturnMenu.addEventListener("click", () => {
+    returnToMainMenu();
+  });
 
   btnPrimary.addEventListener("click", () => {
     if (!assetsReady) return;
@@ -1651,15 +1918,16 @@
 
   // Boot Sequence
   initBackgroundStars();
+  syncSoundButtons();
   loadSector(0);
   showOverlay("TITLE");
-  btnPrimary.disabled = true;
-  btnPrimary.textContent = "LOADING OPTICS...";
+  btnStartGame.disabled = true;
+  btnStartGame.textContent = "LOADING OPTICS...";
 
   loadAllSprites().then(() => {
-    btnPrimary.disabled = false;
-    btnPrimary.textContent = "INITIATE CALIBRATION";
-    setStatusFeed("OPTICS CALIBRATED — READY FOR LAUNCH");
+    btnStartGame.disabled = false;
+    btnStartGame.textContent = "START GAME";
+    setStatusFeed("OPTICS CALIBRATED — OBSERVATORY READY");
   });
 
   requestAnimationFrame(loop);

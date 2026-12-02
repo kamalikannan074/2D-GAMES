@@ -72,18 +72,149 @@
       <div class="canvas-wrapper">
         <canvas id="gameCanvas" width="1120" height="620" aria-label="G1287 Orrery Spectroscope Playfield"></canvas>
 
-        <!-- OVERLAY: TITLE / SECTOR / PAUSE / END STATES -->
-        <div id="gameOverlay" class="overlay visible" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
-          <div class="overlay-card">
-            <div class="overlay-kicker" id="overlayKicker">ORBITAL OBSERVATORY INSTRUMENT // MODEL G1287</div>
-            <h2 id="overlayTitle">G1287: ORRERY SPECTROSCOPE</h2>
-            <p id="overlayDesc" class="overlay-desc">
-              Pilot the G1287 Spectro-Probe across rotating celestial brass rings. Match your active
-              wavelength filter to calibrate orbiting Receptors, refract pulses through Prisms, and
-              harvest Photons while evading void debris.
+        <!-- OVERLAY: MAIN MENU / HOW TO PLAY / LEVEL SELECT / STATUS MODALS -->
+        <div id="gameOverlay" class="overlay visible" role="dialog" aria-modal="true" aria-labelledby="mainMenuTitle">
+
+          <!-- VIEW 1: MAIN MENU -->
+          <section id="menuView" class="overlay-card brass-panel menu-panel" aria-label="Main Menu">
+            <div class="brass-corner tl"></div>
+            <div class="brass-corner tr"></div>
+            <div class="brass-corner bl"></div>
+            <div class="brass-corner br"></div>
+
+            <div class="astrolabe-emblem" aria-hidden="true">
+              <span class="emblem-ring"></span>
+              <span class="emblem-core">G1287</span>
+            </div>
+
+            <div class="overlay-kicker">CELESTIAL OBSERVATORY INSTRUMENT // MK-G1287</div>
+            <h2 id="mainMenuTitle" class="brass-title">ORRERY SPECTROSCOPE</h2>
+
+            <div class="brass-divider" aria-hidden="true">
+              <span></span><i>✦</i><span></span>
+            </div>
+
+            <p class="overlay-desc menu-desc">
+              Chart the rotating brass rings of an ancient stellar orrery. Rotate your optical spectroscope,
+              decode starlight absorption lines, and harmonize elemental locks across five celestial sectors.
             </p>
 
-            <div id="overlayBriefing" class="briefing-grid">
+            <nav class="menu-actions" aria-label="Main Menu Actions">
+              <button id="btnStartGame" class="btn-primary btn-menu-main" type="button">START GAME</button>
+              <div class="menu-secondary-row">
+                <button id="btnHowToPlay" class="btn-brass" type="button">HOW TO PLAY</button>
+                <button id="btnLevelSelect" class="btn-brass" type="button">LEVEL SELECTION</button>
+                <button id="btnMenuSound" class="btn-brass" type="button">SOUND: ON</button>
+              </div>
+            </nav>
+
+            <div class="menu-footer-note">
+              WASD / ARROWS TO PILOT &nbsp;•&nbsp; MOUSE TO ROTATE SPECTROSCOPE &nbsp;•&nbsp; 1–4 TO FILTER WAVELENGTHS
+            </div>
+          </section>
+
+          <!-- VIEW 2: HOW TO PLAY -->
+          <section id="howToPlayView" class="overlay-card brass-panel wide-panel hidden" aria-label="How to Play">
+            <div class="brass-corner tl"></div>
+            <div class="brass-corner tr"></div>
+            <div class="brass-corner bl"></div>
+            <div class="brass-corner br"></div>
+
+            <div class="overlay-kicker">OBSERVATORY FIELD MANUAL // CALIBRATION GUIDE</div>
+            <h2 class="brass-title compact-title">HOW TO PLAY</h2>
+
+            <div class="manual-pillars">
+              <article class="manual-card">
+                <div class="manual-badge">01 // OPTICS</div>
+                <h3>Spectroscope Rotation</h3>
+                <p>
+                  Move the G1287 Probe with <strong>WASD / Arrows</strong> and aim with the <strong>Mouse</strong> to
+                  rotate your spectroscope emitter across the spinning brass rings. Press <strong>1–4</strong>,
+                  <strong>Q / E</strong>, <strong>Right-Click</strong>, or <strong>Scroll</strong> to rotate your active prism filter.
+                </p>
+              </article>
+
+              <article class="manual-card">
+                <div class="manual-badge">02 // SPECTRUM</div>
+                <h3>Absorption Lines</h3>
+                <p>
+                  Each orbiting Receptor displays a stellar absorption line signature:
+                  <span class="band-tag tag-ruby">656nm H-α</span>,
+                  <span class="band-tag tag-amber">589nm Na-D</span>,
+                  <span class="band-tag tag-cyan">500nm O-III</span>, or
+                  <span class="band-tag tag-violet">434nm H-γ</span>.
+                  Only matching spectral pulses—or beams split through a Crystal Prism—resonate cleanly.
+                </p>
+              </article>
+
+              <article class="manual-card">
+                <div class="manual-badge">03 // HARMONICS</div>
+                <h3>Elemental Locks</h3>
+                <p>
+                  Resonating pulses charge a Receptor's outer brass ring until its <strong>Elemental Lock</strong>
+                  seals in emerald green. Collect glowing Photons for energy, use <strong>Shift</strong> Phase-Dash to
+                  slip through Coronal Sweepers, and seal all locks to clear the sector.
+                </p>
+              </article>
+            </div>
+
+            <div class="briefing-grid compact-grid">
+              <div class="briefing-item">
+                <span class="keycap">WASD / ARROWS</span>
+                <span>Inertial Thrusters</span>
+              </div>
+              <div class="briefing-item">
+                <span class="keycap">MOUSE + LMB / SPACE</span>
+                <span>Rotate &amp; Fire Pulse</span>
+              </div>
+              <div class="briefing-item">
+                <span class="keycap">1–4 / Q·E / RMB</span>
+                <span>Switch Absorption Line</span>
+              </div>
+              <div class="briefing-item">
+                <span class="keycap">SHIFT / P / M</span>
+                <span>Phase-Dash · Pause · Sound</span>
+              </div>
+            </div>
+
+            <div class="overlay-buttons">
+              <button id="btnHowToBack" class="btn-secondary" type="button">BACK TO MENU</button>
+              <button id="btnHowToStart" class="btn-primary" type="button">START LEVEL 1</button>
+            </div>
+          </section>
+
+          <!-- VIEW 3: LEVEL SELECTION -->
+          <section id="levelSelectView" class="overlay-card brass-panel wide-panel hidden" aria-label="Level Selection">
+            <div class="brass-corner tl"></div>
+            <div class="brass-corner tr"></div>
+            <div class="brass-corner bl"></div>
+            <div class="brass-corner br"></div>
+
+            <div class="overlay-kicker">CELESTIAL CHART // SELECT ORBITAL SECTOR</div>
+            <h2 class="brass-title compact-title">LEVEL SELECTION</h2>
+            <p class="overlay-desc compact-desc">
+              Choose any brass ring configuration in the G1287 Orrery to begin calibration immediately.
+            </p>
+
+            <div id="levelGrid" class="level-grid" role="list"></div>
+
+            <div class="overlay-buttons">
+              <button id="btnLevelBack" class="btn-secondary" type="button">BACK TO MENU</button>
+            </div>
+          </section>
+
+          <!-- VIEW 4: PAUSE / SECTOR CLEAR / GAME OVER / VICTORY -->
+          <section id="statusModalView" class="overlay-card brass-panel hidden" aria-label="Mission Status">
+            <div class="brass-corner tl"></div>
+            <div class="brass-corner tr"></div>
+            <div class="brass-corner bl"></div>
+            <div class="brass-corner br"></div>
+
+            <div class="overlay-kicker" id="overlayKicker">SECTOR TELEMETRY</div>
+            <h2 id="overlayTitle" class="brass-title compact-title">CALIBRATION PAUSED</h2>
+            <p id="overlayDesc" class="overlay-desc"></p>
+
+            <div id="overlayBriefing" class="briefing-grid hidden">
               <div class="briefing-item">
                 <span class="keycap">WASD / ARROWS</span>
                 <span>Inertial Flight</span>
@@ -105,10 +236,12 @@
             <div id="overlayStats" class="overlay-stats hidden"></div>
 
             <div class="overlay-buttons">
-              <button id="btnPrimary" class="btn-primary" type="button">INITIATE CALIBRATION</button>
+              <button id="btnPrimary" class="btn-primary" type="button">RESUME FLIGHT</button>
               <button id="btnSecondary" class="btn-secondary hidden" type="button">RESTART CAMPAIGN</button>
+              <button id="btnReturnMenu" class="btn-brass hidden" type="button">MAIN MENU</button>
             </div>
-          </div>
+          </section>
+
         </div>
       </div>
     </main>
