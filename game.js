@@ -2697,7 +2697,7 @@
     if (!tide || !tide.enabled || state.phase !== "PLAYING") return;
 
     const boxW = 304;
-    const boxH = 104;
+    const boxH = 122;
     const boxX = WIDTH - boxW - 16;
     const boxY = 14;
     const isEbb = state.tidePhase === "EBB";
@@ -2797,6 +2797,27 @@
       boxX + 10,
       boxY + 95
     );
+
+    // Objective progress chips for each Elemental Lock in Level 2
+    const chipStartX = boxX + 10;
+    const chipY = boxY + 103;
+    const chipW = Math.floor((boxW - 20 - (receptors.length - 1) * 6) / Math.max(1, receptors.length));
+    receptors.forEach((rec, idx) => {
+      const band = SPECTRAL_BANDS[rec.band];
+      const cx = chipStartX + idx * (chipW + 6);
+      ctx.fillStyle = rec.locked ? "rgba(74, 222, 128, 0.22)" : "rgba(15, 23, 42, 0.85)";
+      ctx.strokeStyle = rec.locked ? "#4ade80" : band.color;
+      ctx.lineWidth = rec.locked ? 1.4 : 1;
+      ctx.beginPath();
+      ctx.roundRect(cx, chipY, chipW, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = rec.locked ? "#86efac" : band.core;
+      ctx.font = "bold 8px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(rec.locked ? `✓ ${band.symbol}` : `[${band.key}] ${band.symbol}`, cx + chipW / 2, chipY + 9.5);
+    });
 
     ctx.restore();
   }
@@ -3589,9 +3610,15 @@
     tideTimer: Number(state.tideTimer.toFixed(2)),
     tideCycleCount: state.tideCycleCount,
     currentTideFactor: Number(state.currentTideFactor.toFixed(3)),
+    spectroscopeAngle: Number(spectroscope.angle.toFixed(4)),
     ringSpeeds: rings.map((r) => Number(r.speed.toFixed(3))),
     ringBaseSpeeds: rings.map((r) => Number(r.baseSpeed.toFixed(3))),
-    receptorAngles: receptors.map((r) => Number(r.angle.toFixed(4)))
+    receptorAngles: receptors.map((r) => Number(r.angle.toFixed(4))),
+    receptors: receptors.map((r) => ({
+      band: r.band,
+      angle: Number(r.angle.toFixed(4)),
+      locked: r.locked
+    }))
   });
 
   // Boot Sequence
