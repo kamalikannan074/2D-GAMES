@@ -85,34 +85,36 @@
     {
       id: 1,
       roman: "I",
-      name: "SOLIS PRIMORDIA",
-      kicker: "SECTOR I / V — HYDROGEN & OXYGEN CALIBRATION",
+      name: "SPECTROSCOPE TRAINING ROOM",
+      difficulty: "Easy",
+      isTutorial: true,
+      kicker: "LEVEL 1 / 5 — EASY // STATIONARY TRAINING ROOM",
       briefing:
-        "Align the spectroscope arm within ±5.0° of each target marker, select Hydrogen [1] Red or Oxygen [3] Blue, and press Enter to seal the Elemental Lock.",
+        "Welcome to the Spectroscope Training Room. All planetary arms are stationary. Rotate the arm with Mouse Drag or [A]/[D] (◄/►) onto each target marker, select the matching elemental absorption line [1–3], and press [Enter] to seal all 3 Elemental Locks.",
       starRadius: 38,
       rings: [
-        { radius: 130, speed: 0.16, tickCount: 24 },
-        { radius: 220, speed: -0.11, tickCount: 36 }
+        { radius: 132, speed: 0, tickCount: 24 },
+        { radius: 220, speed: 0, tickCount: 36 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.4, targetAngle: 0.4, toleranceDeg: 5.0, band: "HYDROGEN", maxEnergy: 3 },
-        { ringIndex: 1, angle: 2.3, targetAngle: 2.3, toleranceDeg: 5.0, band: "OXYGEN", maxEnergy: 3 },
-        { ringIndex: 1, angle: 4.5, targetAngle: 4.5, toleranceDeg: 5.0, band: "HYDROGEN", maxEnergy: 3 }
+        { ringIndex: 0, angle: -Math.PI / 6, targetAngle: -Math.PI / 6, toleranceDeg: 6.5, band: "HYDROGEN", maxEnergy: 3 },
+        { ringIndex: 1, angle: Math.PI * 0.25, targetAngle: Math.PI * 0.25, toleranceDeg: 6.5, band: "HELIUM", maxEnergy: 3 },
+        { ringIndex: 1, angle: Math.PI * 0.85, targetAngle: Math.PI * 0.85, toleranceDeg: 6.5, band: "OXYGEN", maxEnergy: 3 }
       ],
       prisms: [],
-      asteroids: [
-        { ringIndex: 1, angle: 0.9, speedOffset: 0.04, size: 34, hp: 2 }
-      ],
+      asteroids: [],
       sweepers: { count: 0, speed: 0, length: 0 },
       drones: { count: 0, speed: 0 },
-      photonInterval: 2.6,
-      maxPhotons: 6
+      photonInterval: 3.0,
+      maxPhotons: 5
     },
     {
       id: 2,
       roman: "II",
       name: "BINARY BRASSWORK",
-      kicker: "SECTOR II / V — HELIUM LINES & DEBRIS",
+      difficulty: "Normal",
+      isTutorial: false,
+      kicker: "SECTOR II / V — RETROGRADE RINGS & DEBRIS",
       briefing:
         "Helium [2] Yellow Elemental Locks join the outer brass gearworks. Match both the target angle (±5.0°) and exact elemental absorption line.",
       starRadius: 40,
@@ -142,6 +144,8 @@
       id: 3,
       roman: "III",
       name: "PRISM REFRACTORY",
+      difficulty: "Challenging",
+      isTutorial: false,
       kicker: "SECTOR III / V — CARBON ABSORPTION & PRISMS",
       briefing:
         "Carbon [4] Green Elemental Locks activated with tighter ±4.5° alignment tolerance. Align precisely with each marker before confirming.",
@@ -176,6 +180,8 @@
       id: 4,
       roman: "IV",
       name: "PERIHELION GAUNTLET",
+      difficulty: "Hard",
+      isTutorial: false,
       kicker: "SECTOR IV / V — CORONAL SWEEPER ARCS",
       briefing:
         "Solar Coronal Sweeper beams and Interference Drones patrol the rings. Hold ±4.5° alignment tolerance and use [SHIFT] Phase-Dash to evade flares.",
@@ -210,6 +216,8 @@
       id: 5,
       roman: "V",
       name: "G1287 SINGULARITY",
+      difficulty: "Master",
+      isTutorial: false,
       kicker: "SECTOR V / V — FINAL HARMONIC LOCK",
       briefing:
         "All four elemental absorption lines (Hydrogen, Helium, Oxygen, Carbon) converge at ±4.0° precision. Seal all 6 Elemental Locks to harmonize the G1287 Orrery!",

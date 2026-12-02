@@ -627,7 +627,7 @@
   }
 
   function updateHUD() {
-    hudSectorLabel.textContent = `LEVEL ${currentSector.id} / ${SECTORS.length} — ${currentSector.name}`;
+    hudSectorLabel.textContent = `LEVEL ${currentSector.id} / ${SECTORS.length} — ${currentSector.name} (${currentSector.difficulty.toUpperCase()})`;
 
     const integrityPct = Math.max(0, Math.round((state.integrity / state.maxIntegrity) * 100));
     hudIntegrityText.textContent = `${integrityPct}%`;
@@ -691,18 +691,19 @@
         })
         .join("");
 
+      const armMode = sec.isTutorial ? "Stationary Arms" : "Retrograde Arms";
       card.innerHTML = `
         <div class="level-card-head">
-          <span class="level-num">LVL ${sec.id}</span>
+          <span class="level-num">LVL ${sec.id} · ${sec.difficulty.toUpperCase()}</span>
           <span class="level-status ${isCleared ? "cleared" : ""}">${isCleared ? "CALIBRATED" : "OPEN"}</span>
         </div>
         <div class="level-name">${sec.name}</div>
         <div class="level-meta">
-          ${sec.rings.length} Brass Rings<br/>
+          ${armMode}<br/>
           ${sec.receptors.length} Elemental Locks
         </div>
         <div class="level-bands">${dotsHtml}</div>
-        <div class="level-launch">LAUNCH SECTOR ${sec.roman}</div>
+        <div class="level-launch">LAUNCH LEVEL ${sec.id}</div>
       `;
 
       card.addEventListener("click", () => {
@@ -1846,10 +1847,11 @@
       { orbitR: 342, speed: -0.045, phase: 5.5, r: 11, c1: "#fda4af", c2: "#9f1239", ring: false }
     ];
 
+    const animT = currentSector.isTutorial ? 0 : nowSec;
     ctx.save();
     ctx.globalAlpha = isBackdropRich ? 0.85 : 0.3;
     planets.forEach((pl) => {
-      const a = pl.phase + nowSec * pl.speed;
+      const a = pl.phase + animT * pl.speed;
       const px = CX + Math.cos(a) * pl.orbitR;
       const py = CY + Math.sin(a) * (pl.orbitR * 0.72);
 
@@ -1935,7 +1937,8 @@
     receptors.forEach((rec, idx) => {
       const ring = rings[rec.ringIndex];
       const midR = ring.radius * 0.56;
-      const jointAngle = rec.angle - 0.28 + Math.sin(nowSec * 0.7 + idx) * 0.12;
+      const sway = currentSector.isTutorial ? 0 : Math.sin(nowSec * 0.7 + idx) * 0.12;
+      const jointAngle = rec.angle - 0.28 + sway;
       const jx = CX + Math.cos(jointAngle) * midR;
       const jy = CY + Math.sin(jointAngle) * midR;
 
@@ -2222,6 +2225,66 @@
     ctx.textAlign = "left";
     ctx.fillText(statusText, boxX + 9, boxY + 63);
 
+    ctx.restore();
+  }
+
+  function drawTutorialGuide() {
+    if (!currentSector.isTutorial || state.phase !== "PLAYING") return;
+
+    const boxX = WIDTH - 332;
+    const boxY = 14;
+    const boxW = 316;
+    const boxH = 74;
+
+    const near = spectroscope.nearestReceptor;
+    const aligned = spectroscope.alignedReceptor;
+    let stepTitle = "TRAINING COMPLETE";
+    let line1 = "All 3 stationary locks calibrated!";
+    let line2 = "Retrograde arms begin in Level 2.";
+    let accent = "#4ade80";
+
+    if (near) {
+      const needed = SPECTRAL_BANDS[near.band];
+      if (!aligned) {
+        const dirLabel = spectroscope.nearestDiff >= 0 ? "CLOCKWISE [D / ►]" : "ANTICLOCKWISE [A / ◄]";
+        stepTitle = `STEP 1 // ALIGN ARM (${state.completedLocks + 1}/${state.totalLocks})`;
+        line1 = `Drag Mouse or turn ${dirLabel}`;
+        line2 = `Aim into ${needed.name} marker (±${near.toleranceDeg.toFixed(1)}°)`;
+        accent = "#fde68a";
+      } else if (state.activeBand !== aligned.band) {
+        stepTitle = `STEP 2 // MATCH ABSORPTION LINE`;
+        line1 = `Aligned with ${needed.name} target!`;
+        line2 = `Press [${needed.key}] or click ${needed.name} below`;
+        accent = needed.color;
+      } else {
+        stepTitle = `STEP 3 // CONFIRM ELEMENTAL LOCK`;
+        line1 = `${needed.name} filter & target aligned!`;
+        line2 = `Press [ENTER] to seal Lock ${state.completedLocks + 1}/${state.totalLocks}`;
+        accent = "#4ade80";
+      }
+    }
+
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 12, 24, 0.9)";
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.62)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = accent;
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`TRAINING ROOM (EASY) // ${stepTitle}`, boxX + 9, boxY + 14);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 11px Consolas, monospace";
+    ctx.fillText(line1, boxX + 9, boxY + 36);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "11px Consolas, monospace";
+    ctx.fillText(line2, boxX + 9, boxY + 56);
     ctx.restore();
   }
 
@@ -2538,15 +2601,21 @@
         ctx.arc(CX, CY, arcR, startA, endA, spectroscope.nearestDiff < 0);
         ctx.stroke();
 
-        // Azimuth & error readout near hub
+        // Azimuth & error readout near hub (+ directional coaching in Training Room)
         const degStr = `${Math.round(radToDeg(spectroscope.angle))}°`;
         const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
         const tolDeg = spectroscope.nearestReceptor.toleranceDeg.toFixed(1);
+        const dirHint =
+          currentSector.isTutorial && !aligned
+            ? spectroscope.nearestDiff >= 0
+              ? " ↻ D"
+              : " ↺ A"
+            : "";
         ctx.fillStyle = aligned ? "#86efac" : "#fde68a";
         ctx.font = "bold 11px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.fillText(
-          aligned ? `${degStr} IN TOL (±${tolDeg}°)` : `${degStr} (Δ${errDeg}° / ±${tolDeg}°)`,
+          aligned ? `${degStr} IN TOL (±${tolDeg}°)` : `${degStr} (Δ${errDeg}° / ±${tolDeg}°)${dirHint}`,
           CX,
           CY - currentSector.starRadius - 26
         );
@@ -2721,8 +2790,9 @@
       ctx.restore();
     });
 
-    // In-canvas engraved Spectrum Display
+    // In-canvas engraved Spectrum Display + Training Room Tutorial Guide
     drawSpectrumDisplay();
+    drawTutorialGuide();
 
     ctx.restore();
 
