@@ -36,9 +36,12 @@ ORRERY-SPECTROSCOPE/
 
 ## Controls
 
-- **WASD / Arrow Keys**: Inertial thrust flight
-- **Mouse + Left Click (or Space)**: Aim & fire Spectral Pulse
+- **Mouse Drag** or **A / D** or **Left / Right Arrows**: Smoothly rotate the spectroscope arms clockwise and anticlockwise
+- **W / S** or **Up / Down Arrows**: Move the collector probe radially inward/outward along the spectroscope arm
+- **Enter**: Confirm alignment when locked onto a Receptor's target angle
+- **Click** (or **F**): Fire Spectral Pulse along the optical arm (shatters asteroids, clears drones, refracts through prisms)
 - **1 / 2 / 3 / 4** (or **Q / E**, **Right Click**, **Scroll Wheel**): Switch active Spectroscope Wavelength (`656nm Ruby`, `589nm Amber`, `500nm Cyan`, `434nm Violet`)
-- **Shift**: Phase-Dash (burst speed + brief invulnerability through Coronal Sweepers)
-- **P / Esc**: Pause / Resume
+- **Space** (or **P / Esc**): Pause / Resume
+- **R**: Restart current level
+- **Shift**: Phase-Dash (brief invulnerability through Coronal Sweepers)
 - **M**: Mute / Unmute synthesized SFX

@@ -280,11 +280,43 @@
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
+  // Angle Math Utilities
+  function normalizeAngle(a) {
+    const twoPi = Math.PI * 2;
+    return ((a % twoPi) + twoPi) % twoPi;
+  }
+
+  function shortestAngleDiff(from, to) {
+    let diff = normalizeAngle(to) - normalizeAngle(from);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return diff;
+  }
+
+  function radToDeg(rad) {
+    return (normalizeAngle(rad) * 180) / Math.PI;
+  }
+
+  const spectroscope = {
+    angle: -Math.PI / 2,
+    targetAngle: -Math.PI / 2,
+    angularVel: 0,
+    maxAngularSpeed: 2.55,
+    armLength: 288,
+    alignmentTolerance: 0.135, // ~7.7 deg lock window
+    alignedReceptor: null,
+    nearestReceptor: null,
+    nearestDiff: 0,
+    confirmFlash: 0
+  };
+
   const probe = {
     x: CX,
     y: CY + 190,
     vx: 0,
     vy: 0,
+    radius: 190,
+    radialVel: 0,
     angle: -Math.PI / 2,
     size: 46,
     hitRadius: 17,
@@ -297,7 +329,12 @@
     keys: new Set(),
     mouseX: CX,
     mouseY: CY - 100,
-    mouseDown: false
+    mouseDown: false,
+    dragging: false,
+    dragMoved: false,
+    dragStartX: 0,
+    dragStartY: 0,
+    lastDragAngle: 0
   };
 
   // Active sector dynamic entities
@@ -380,13 +417,23 @@
     state.shotsFired = 0;
     state.shotsMatched = 0;
 
-    // Position probe safely at bottom outer perimeter
-    const startRadius = Math.min(265, currentSector.rings[currentSector.rings.length - 1].radius + 32);
-    probe.x = CX;
-    probe.y = CY + startRadius;
+    // Position probe & spectroscope arm cleanly at sector start
+    const startRadius = Math.min(245, currentSector.rings[currentSector.rings.length - 1].radius);
+    spectroscope.angle = -Math.PI / 2;
+    spectroscope.targetAngle = -Math.PI / 2;
+    spectroscope.angularVel = 0;
+    spectroscope.alignedReceptor = null;
+    spectroscope.nearestReceptor = null;
+    spectroscope.nearestDiff = 0;
+    spectroscope.confirmFlash = 0;
+
+    probe.radius = startRadius;
+    probe.radialVel = 0;
+    probe.angle = spectroscope.angle;
+    probe.x = CX + Math.cos(probe.angle) * probe.radius;
+    probe.y = CY + Math.sin(probe.angle) * probe.radius;
     probe.vx = 0;
     probe.vy = 0;
-    probe.angle = -Math.PI / 2;
     probe.hitFlash = 0;
     probe.trail = [];
 
@@ -751,6 +798,7 @@
 
   function returnToMainMenu() {
     input.mouseDown = false;
+    input.dragging = false;
     loadSector(0);
     openMenuView("TITLE");
     setStatusFeed("MAIN MENU — OBSERVATORY STANDBY");
@@ -762,6 +810,7 @@
   function startSector(index) {
     if (!assetsReady) return;
     input.mouseDown = false;
+    input.dragging = false;
     state.score = 0;
     state.combo = 1.0;
     state.comboTimer = 0;
@@ -777,16 +826,21 @@
   }
 
   function retryCurrentSector() {
+    input.mouseDown = false;
+    input.dragging = false;
     state.integrity = state.maxIntegrity;
     state.spectralCharge = state.maxCharge;
     state.combo = 1.0;
     loadSector(state.sectorIndex);
     state.phase = "PLAYING";
     hideOverlay();
+    setStatusFeed(`SECTOR ${currentSector.roman} RESTARTED`);
   }
 
   function togglePause() {
     if (state.phase === "PLAYING") {
+      input.mouseDown = false;
+      input.dragging = false;
       state.phase = "PAUSED";
       showOverlay("PAUSED");
     } else if (state.phase === "PAUSED") {
@@ -839,32 +893,88 @@
   function triggerDash() {
     if (state.phase !== "PLAYING" || state.dashCooldown > 0) return;
 
-    let dx = 0;
-    let dy = 0;
-    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) dy -= 1;
-    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) dy += 1;
-    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) dx -= 1;
-    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) dx += 1;
+    let radialDir = 0;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) radialDir += 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) radialDir -= 1;
 
-    if (dx === 0 && dy === 0) {
-      dx = Math.cos(probe.angle);
-      dy = Math.sin(probe.angle);
+    if (radialDir !== 0) {
+      probe.radialVel = radialDir * 480;
     } else {
-      const len = Math.hypot(dx, dy);
-      dx /= len;
-      dy /= len;
+      let rotDir = 0;
+      if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) rotDir -= 1;
+      if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) rotDir += 1;
+      if (rotDir !== 0) {
+        spectroscope.angularVel = rotDir * 4.4;
+      } else {
+        probe.radialVel = probe.radius > 170 ? -420 : 420;
+      }
     }
 
-    probe.vx = dx * 590;
-    probe.vy = dy * 590;
-    state.dashActive = 0.24;
-    state.invulnTimer = Math.max(state.invulnTimer, 0.36);
+    state.dashActive = 0.28;
+    state.invulnTimer = Math.max(state.invulnTimer, 0.38);
     state.dashCooldown = state.dashMaxCooldown;
 
     SoundFX.dash();
     const bandColor = SPECTRAL_BANDS[state.activeBand].color;
     spawnBurst(probe.x, probe.y, bandColor, 14, 180);
     setStatusFeed("PHASE-DASH ENGAGED");
+  }
+
+  function confirmAlignment() {
+    if (state.phase !== "PLAYING") return;
+
+    const rec = spectroscope.alignedReceptor;
+    if (!rec) {
+      SoundFX.mismatch();
+      const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+      const tipX = CX + Math.cos(spectroscope.angle) * (probe.radius + 26);
+      const tipY = CY + Math.sin(spectroscope.angle) * (probe.radius + 26);
+      addFloatingText(tipX, tipY - 12, `OFF-AXIS Δ${errDeg}°`, "#fca5a5");
+      setStatusFeed(`ALIGN SPECTROSCOPE ARM (Δ${errDeg}°) BEFORE PRESSING ENTER`);
+      return;
+    }
+
+    const needed = SPECTRAL_BANDS[rec.band];
+    if (state.activeBand !== rec.band) {
+      SoundFX.mismatch();
+      addFloatingText(rec.x, rec.y - 24, `SELECT [${needed.key}] ${needed.name}`, needed.color);
+      setStatusFeed(`TARGET ALIGNED — SWITCH FILTER TO [${needed.key}] ${needed.name}`);
+      return;
+    }
+
+    if (state.spectralCharge < 10) {
+      SoundFX.mismatch();
+      setStatusFeed("LOW SPECTRO-CHARGE — HARVEST PHOTONS");
+      return;
+    }
+
+    state.spectralCharge = Math.max(0, state.spectralCharge - 10);
+    state.shotsFired += 1;
+    state.shotsMatched += 1;
+    spectroscope.confirmFlash = 0.36;
+
+    rec.energy = Math.min(rec.maxEnergy, rec.energy + 3);
+    rec.hitFlash = 0.3;
+    state.combo = Math.min(5.0, state.combo + 0.35);
+    state.comboTimer = 5.5;
+
+    const gain = Math.round(250 * state.combo);
+    state.score += gain;
+    spawnShockwave(rec.x, rec.y, needed.color, 64);
+    spawnBurst(rec.x, rec.y, needed.color, 16, 180);
+
+    if (rec.energy >= rec.maxEnergy) {
+      rec.locked = true;
+      state.score += Math.round(350 * state.combo);
+      SoundFX.lockReceptor();
+      spawnShockwave(rec.x, rec.y, "#4ade80", 84);
+      addFloatingText(rec.x, rec.y - 28, "ALIGNMENT CONFIRMED — LOCKED!", "#4ade80");
+      setStatusFeed(`ELEMENTAL LOCK SEALED (${receptors.filter((r) => r.locked).length}/${receptors.length})`);
+    } else {
+      SoundFX.match(rec.band);
+      addFloatingText(rec.x, rec.y - 24, `+${gain} CONFIRMED`, needed.core);
+      setStatusFeed(`ALIGNMENT CONFIRMED — ${rec.energy}/${rec.maxEnergy} CHARGE`);
+    }
   }
 
   function firePulse() {
@@ -907,9 +1017,10 @@
     state.screenShake = 11;
     probe.hitFlash = 0.32;
 
-    const angle = Math.atan2(probe.y - sourceY, probe.x - sourceX);
-    probe.vx += Math.cos(angle) * 240;
-    probe.vy += Math.sin(angle) * 240;
+    const srcDist = Math.hypot(sourceX - CX, sourceY - CY);
+    probe.radialVel += probe.radius >= srcDist ? 180 : -180;
+    const hitDiff = shortestAngleDiff(Math.atan2(sourceY - CY, sourceX - CX), spectroscope.angle);
+    spectroscope.angularVel += (hitDiff >= 0 ? 1 : -1) * 1.1;
 
     SoundFX.hit();
     spawnBurst(probe.x, probe.y, "#f43f5e", 18, 220);
@@ -1025,47 +1136,73 @@
     const coreBonus = distFromCore < 155 ? 14 : 7.5;
     state.spectralCharge = Math.min(state.maxCharge, state.spectralCharge + coreBonus * dt);
 
-    // 1. Update Probe Movement & Aiming
-    let ax = 0;
-    let ay = 0;
-    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) ay -= 1;
-    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) ay += 1;
-    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) ax -= 1;
-    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) ax += 1;
-
-    probe.thrusting = ax !== 0 || ay !== 0;
-    if (probe.thrusting && state.dashActive <= 0) {
-      const len = Math.hypot(ax, ay);
-      const accel = 980;
-      probe.vx += (ax / len) * accel * dt;
-      probe.vy += (ay / len) * accel * dt;
+    // 1. Update Spectroscope Arm Rotation (Smooth Keyboard A/D/Arrows + Mouse Drag)
+    if (spectroscope.confirmFlash > 0) {
+      spectroscope.confirmFlash = Math.max(0, spectroscope.confirmFlash - dt);
     }
 
-    // Smooth inertial damping
-    const damping = state.dashActive > 0 ? Math.pow(0.25, dt) : Math.pow(0.035, dt);
-    probe.vx *= damping;
-    probe.vy *= damping;
+    let rotInput = 0;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) rotInput -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) rotInput += 1;
 
-    const maxSpeed = state.dashActive > 0 ? 620 : 300;
-    const spd = Math.hypot(probe.vx, probe.vy);
-    if (spd > maxSpeed) {
-      probe.vx = (probe.vx / spd) * maxSpeed;
-      probe.vy = (probe.vy / spd) * maxSpeed;
+    if (input.dragging) {
+      const followDiff = shortestAngleDiff(spectroscope.angle, spectroscope.targetAngle);
+      const step = followDiff * Math.min(1, dt * 18);
+      spectroscope.angle += step;
+      spectroscope.angularVel = step / Math.max(dt, 0.001);
+    } else if (rotInput !== 0) {
+      spectroscope.angularVel += rotInput * 7.8 * dt;
+      spectroscope.angularVel = Math.max(
+        -spectroscope.maxAngularSpeed,
+        Math.min(spectroscope.maxAngularSpeed, spectroscope.angularVel)
+      );
+      spectroscope.angle += spectroscope.angularVel * dt;
+      spectroscope.targetAngle = spectroscope.angle;
+    } else {
+      spectroscope.angularVel *= Math.pow(0.004, dt);
+      if (Math.abs(spectroscope.angularVel) < 0.002) spectroscope.angularVel = 0;
+      spectroscope.angle += spectroscope.angularVel * dt;
+      spectroscope.targetAngle = spectroscope.angle;
+    }
+    spectroscope.angle = normalizeAngle(spectroscope.angle);
+
+    // Radial Probe Collector control along Spectroscope Arm (W/S or Up/Down)
+    let radialInput = 0;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) radialInput += 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) radialInput -= 1;
+
+    probe.thrusting = radialInput !== 0 || rotInput !== 0 || input.dragging;
+    if (radialInput !== 0 && state.dashActive <= 0) {
+      probe.radialVel += radialInput * 680 * dt;
+    }
+    probe.radialVel *= state.dashActive > 0 ? Math.pow(0.18, dt) : Math.pow(0.015, dt);
+    probe.radialVel = Math.max(-480, Math.min(480, probe.radialVel));
+    probe.radius += probe.radialVel * dt;
+
+    const minProbeR = currentSector.starRadius + 28;
+    const maxProbeR = 286;
+    if (probe.radius < minProbeR) {
+      probe.radius = minProbeR;
+      probe.radialVel = 0;
+    } else if (probe.radius > maxProbeR) {
+      probe.radius = maxProbeR;
+      probe.radialVel = 0;
     }
 
-    probe.x += probe.vx * dt;
-    probe.y += probe.vy * dt;
-    Collision.clampToPlayfield(probe, 26);
-
-    // Aim toward mouse cursor
-    probe.angle = Math.atan2(input.mouseY - probe.y, input.mouseX - probe.x);
+    const prevX = probe.x;
+    const prevY = probe.y;
+    probe.angle = spectroscope.angle;
+    probe.x = CX + Math.cos(probe.angle) * probe.radius;
+    probe.y = CY + Math.sin(probe.angle) * probe.radius;
+    probe.vx = (probe.x - prevX) / Math.max(dt, 0.001);
+    probe.vy = (probe.y - prevY) / Math.max(dt, 0.001);
 
     // Trail history for Phase-Dash & thrust
     probe.trail.unshift({ x: probe.x, y: probe.y, angle: probe.angle, alpha: state.dashActive > 0 ? 0.65 : 0.25 });
     if (probe.trail.length > 8) probe.trail.pop();
 
-    // Firing
-    if (input.mouseDown || input.keys.has("Space")) {
+    // Firing (F key or quick click handled on mouseup; holding F fires continuously)
+    if (input.keys.has("KeyF")) {
       firePulse();
     }
 
@@ -1081,6 +1218,25 @@
       rec.y = CY + Math.sin(rec.angle) * ring.radius;
       if (rec.hitFlash > 0) rec.hitFlash = Math.max(0, rec.hitFlash - dt);
     });
+
+    // Target-Angle Detection against unlocked Receptors
+    let bestRec = null;
+    let bestAbsDiff = Infinity;
+    let bestSignedDiff = 0;
+    receptors.forEach((rec) => {
+      if (rec.locked) return;
+      const diff = shortestAngleDiff(spectroscope.angle, rec.angle);
+      const absDiff = Math.abs(diff);
+      if (absDiff < bestAbsDiff) {
+        bestAbsDiff = absDiff;
+        bestSignedDiff = diff;
+        bestRec = rec;
+      }
+    });
+    spectroscope.nearestReceptor = bestRec;
+    spectroscope.nearestDiff = bestSignedDiff;
+    spectroscope.alignedReceptor =
+      bestRec && bestAbsDiff <= spectroscope.alignmentTolerance ? bestRec : null;
 
     prisms.forEach((prism) => {
       const ring = rings[prism.ringIndex];
@@ -1687,8 +1843,9 @@
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Central spectroscope optical slit & aperture pointing along probe aim or active scan
-    const aimAngle = state.phase === "PLAYING" ? probe.angle : nowSec * 0.55;
+    // Central spectroscope optical slit & aperture pointing along spectroscope arm
+    const aimAngle =
+      state.phase === "PLAYING" || state.phase === "PAUSED" ? spectroscope.angle : nowSec * 0.55;
     ctx.save();
     ctx.rotate(aimAngle);
     ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
@@ -2025,20 +2182,106 @@
       ctx.restore();
     });
 
-    // Probe Trail & Aim Sightline
+    // Spectroscope Optical Arm, Target-Angle Arc & Probe Collector
     if (state.phase === "PLAYING" || state.phase === "PAUSED") {
       const activeBand = SPECTRAL_BANDS[state.activeBand];
+      const aligned = spectroscope.alignedReceptor;
+      const isBandMatched = aligned && aligned.band === state.activeBand;
 
-      // Subtle dashed optical sightline to reticle
+      // 1. Target-Angle Arc toward nearest unlocked Receptor
+      if (spectroscope.nearestReceptor) {
+        const near = spectroscope.nearestReceptor;
+        const arcR = 76;
+        const startA = spectroscope.angle;
+        const endA = spectroscope.angle + spectroscope.nearestDiff;
+        ctx.save();
+        ctx.strokeStyle = aligned
+          ? isBandMatched
+            ? "#4ade80"
+            : SPECTRAL_BANDS[aligned.band].color
+          : "rgba(251, 191, 36, 0.55)";
+        ctx.lineWidth = aligned ? 3.5 : 2;
+        ctx.beginPath();
+        ctx.arc(CX, CY, arcR, startA, endA, spectroscope.nearestDiff < 0);
+        ctx.stroke();
+
+        // Azimuth & error readout near hub
+        const degStr = `${Math.round(radToDeg(spectroscope.angle))}°`;
+        const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+        ctx.fillStyle = aligned ? "#86efac" : "#fde68a";
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          aligned ? `${degStr} LOCKED` : `${degStr} (Δ${errDeg}°)`,
+          CX,
+          CY - currentSector.starRadius - 26
+        );
+        ctx.restore();
+      }
+
+      // 2. Twin Antique Brass Spectroscope Rails
       ctx.save();
-      ctx.strokeStyle = activeBand.glow;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 7]);
+      ctx.translate(CX, CY);
+      ctx.rotate(spectroscope.angle);
+
+      const railStart = currentSector.starRadius + 14;
+      const railEnd = spectroscope.armLength;
+
+      ctx.strokeStyle = "rgba(217, 119, 6, 0.52)";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(probe.x, probe.y);
-      ctx.lineTo(input.mouseX, input.mouseY);
+      ctx.moveTo(railStart, -5);
+      ctx.lineTo(railEnd, -3);
+      ctx.moveTo(railStart, 5);
+      ctx.lineTo(railEnd, 3);
       ctx.stroke();
+
+      // Optical calibration beam along the arm
+      ctx.strokeStyle = isBandMatched
+        ? "#4ade80"
+        : aligned
+        ? SPECTRAL_BANDS[aligned.band].color
+        : activeBand.glow;
+      ctx.lineWidth = spectroscope.confirmFlash > 0 ? 7 : isBandMatched ? 3.2 : 1.6;
+      if (!isBandMatched && spectroscope.confirmFlash <= 0) {
+        ctx.setLineDash([6, 6]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(railStart, 0);
+      ctx.lineTo(railEnd, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Vernier tick marks along brass arm
+      ctx.strokeStyle = "rgba(253, 230, 138, 0.35)";
+      ctx.lineWidth = 1;
+      for (let r = railStart + 20; r < railEnd; r += 26) {
+        ctx.beginPath();
+        ctx.moveTo(r, -4);
+        ctx.lineTo(r, 4);
+        ctx.stroke();
+      }
       ctx.restore();
+
+      // 3. Target-Angle Lock Brackets around aligned Receptor
+      if (aligned) {
+        const lockColor = isBandMatched ? "#4ade80" : SPECTRAL_BANDS[aligned.band].color;
+        ctx.save();
+        ctx.strokeStyle = lockColor;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(aligned.x, aligned.y, 32 + Math.sin(nowSec * 10) * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = lockColor;
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        const prompt = isBandMatched
+          ? "ALIGNED — PRESS ENTER"
+          : `ALIGNED — PRESS [${SPECTRAL_BANDS[aligned.band].key}]`;
+        ctx.fillText(prompt, aligned.x, aligned.y - 38);
+        ctx.restore();
+      }
 
       // Afterimage trail
       probe.trail.forEach((tr, idx) => {
@@ -2085,10 +2328,10 @@
       }
 
       // Custom reticle ring at cursor
-      ctx.strokeStyle = activeBand.color;
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = input.dragging ? "#fde047" : activeBand.color;
+      ctx.lineWidth = input.dragging ? 2.2 : 1.6;
       ctx.beginPath();
-      ctx.arc(input.mouseX, input.mouseY, 10, 0, Math.PI * 2);
+      ctx.arc(input.mouseX, input.mouseY, input.dragging ? 12 : 10, 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(input.mouseX, input.mouseY, 2.2, 0, Math.PI * 2);
@@ -2189,17 +2432,51 @@
     input.mouseY = (evt.clientY - rect.top) * scaleY;
   }
 
-  canvas.addEventListener("mousemove", updateMouseCoords);
+  function handlePointerMove(evt) {
+    updateMouseCoords(evt);
+    if (input.dragging && state.phase === "PLAYING") {
+      if (Math.hypot(input.mouseX - input.dragStartX, input.mouseY - input.dragStartY) > 5) {
+        input.dragMoved = true;
+      }
+      const curAngle = Math.atan2(input.mouseY - CY, input.mouseX - CX);
+      const delta = shortestAngleDiff(input.lastDragAngle, curAngle);
+      spectroscope.targetAngle += delta;
+      input.lastDragAngle = curAngle;
+    }
+  }
+
+  window.addEventListener("mousemove", handlePointerMove);
   canvas.addEventListener("mousedown", (evt) => {
     updateMouseCoords(evt);
+    if (document.activeElement instanceof HTMLButtonElement) {
+      document.activeElement.blur();
+    }
     if (evt.button === 0) {
       input.mouseDown = true;
+      if (state.phase === "PLAYING") {
+        input.dragging = true;
+        input.dragMoved = false;
+        input.dragStartX = input.mouseX;
+        input.dragStartY = input.mouseY;
+        input.lastDragAngle = Math.atan2(input.mouseY - CY, input.mouseX - CX);
+      }
     } else if (evt.button === 2 && state.phase === "PLAYING") {
       cycleBand(1);
     }
   });
   window.addEventListener("mouseup", (evt) => {
-    if (evt.button === 0) input.mouseDown = false;
+    if (evt.button === 0) {
+      if (input.dragging && !input.dragMoved && state.phase === "PLAYING") {
+        firePulse();
+      }
+      input.mouseDown = false;
+      input.dragging = false;
+    }
+  });
+  window.addEventListener("blur", () => {
+    input.keys.clear();
+    input.mouseDown = false;
+    input.dragging = false;
   });
   canvas.addEventListener("contextmenu", (evt) => evt.preventDefault());
   canvas.addEventListener(
@@ -2217,6 +2494,9 @@
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(evt.code)) {
       evt.preventDefault();
     }
+    if (evt.code === "Enter" && state.phase === "PLAYING") {
+      evt.preventDefault();
+    }
     input.keys.add(evt.code);
 
     if (evt.repeat) return;
@@ -2227,7 +2507,11 @@
     else if (evt.code === "Digit4") setActiveBand("VIOLET");
     else if (evt.code === "KeyQ") cycleBand(-1);
     else if (evt.code === "KeyE") cycleBand(1);
-    else if (evt.code === "ShiftLeft" || evt.code === "ShiftRight") triggerDash();
+    else if (evt.code === "Enter" && state.phase === "PLAYING") confirmAlignment();
+    else if (evt.code === "Space" && (state.phase === "PLAYING" || state.phase === "PAUSED")) togglePause();
+    else if (evt.code === "KeyR" && (state.phase === "PLAYING" || state.phase === "PAUSED" || state.phase === "GAME_OVER")) {
+      retryCurrentSector();
+    } else if (evt.code === "ShiftLeft" || evt.code === "ShiftRight") triggerDash();
     else if (
       evt.code === "Escape" &&
       (state.phase === "HOW_TO_PLAY" || state.phase === "LEVEL_SELECT" || state.phase === "EXIT")
@@ -2239,6 +2523,13 @@
 
   window.addEventListener("keyup", (evt) => {
     input.keys.delete(evt.code);
+  });
+
+  // Prevent focused HTML buttons from absorbing Space/Enter gameplay keys
+  document.addEventListener("click", (evt) => {
+    if (evt.target && evt.target.closest && evt.target.closest("button")) {
+      evt.target.closest("button").blur();
+    }
   });
 
   bandButtons.forEach((btn) => {
