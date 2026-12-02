@@ -302,6 +302,7 @@
     incorrectAttempts: 0,
     lockWarningTimer: 0,
     lastWarningMessage: "",
+    lossReason: "",
     beamHitTarget: null,
     tutorialPreviewTimer: 0,
     tutorialPreviewDuration: 3.8,
@@ -475,6 +476,7 @@
     state.incorrectAttempts = 0;
     state.lockWarningTimer = 0;
     state.lastWarningMessage = "";
+    state.lossReason = "";
     state.beamHitTarget = null;
     state.tutorialPreviewTimer = 0;
     receptors = ElementalLockSystem.createSectorLocks(currentSector, rings);
@@ -752,43 +754,49 @@
     btnReturnMenu.classList.add("hidden");
 
     if (mode === "PAUSED") {
-      overlayKicker.textContent = `SECTOR ${currentSector.roman} // TELEMETRY SUSPENDED`;
+      overlayKicker.textContent = `LEVEL ${currentSector.id} // TELEMETRY SUSPENDED`;
       overlayTitle.textContent = "CALIBRATION PAUSED";
       overlayDesc.textContent = currentSector.briefing;
       overlayBriefing.classList.remove("hidden");
       btnPrimary.textContent = "RESUME FLIGHT";
-      btnSecondary.textContent = "RESTART CAMPAIGN";
+      btnSecondary.textContent = "RESTART LEVEL";
       btnSecondary.classList.remove("hidden");
       btnReturnMenu.classList.remove("hidden");
     } else if (mode === "SECTOR_CLEAR") {
       const nextSector = SECTORS[state.sectorIndex + 1];
       const acc = state.shotsFired > 0 ? Math.round((state.shotsMatched / state.shotsFired) * 100) : 100;
-      overlayKicker.textContent = `SECTOR ${currentSector.roman} CALIBRATION LOCKED`;
-      overlayTitle.textContent = `${currentSector.name} COMPLETE`;
+      overlayKicker.textContent = `${currentSector.name} // ALL ${state.totalLocks} LOCKS VALIDATED`;
+      overlayTitle.textContent = `LEVEL ${currentSector.id} COMPLETED`;
       overlayDesc.textContent = nextSector
-        ? `Next Target — Sector ${nextSector.roman}: ${nextSector.name}. ${nextSector.briefing}`
-        : "All sectors calibrated.";
+        ? `All absorption line and elemental lock matches verified. Next: Level ${nextSector.id} — ${nextSector.name} (${nextSector.difficulty}).`
+        : "All levels calibrated.";
       overlayStats.innerHTML = `
-        <div class="stat-box"><small>SECTOR TIME</small><strong>${state.orreryClock.toFixed(1)}s</strong></div>
-        <div class="stat-box"><small>BEAM ACCURACY</small><strong>${acc}%</strong></div>
-        <div class="stat-box"><small>TOTAL SCORE</small><strong>${Math.floor(state.score)}</strong></div>
+        <div class="stat-box"><small>SCORE</small><strong>${Math.floor(state.score)}</strong></div>
+        <div class="stat-box"><small>LOCKS / ACCURACY</small><strong>${state.completedLocks}/${state.totalLocks} (${acc}%)</strong></div>
+        <div class="stat-box"><small>TIME</small><strong>${state.orreryClock.toFixed(1)}s</strong></div>
       `;
       overlayStats.classList.remove("hidden");
-      btnPrimary.textContent = `ENTER SECTOR ${nextSector.roman}`;
+      btnPrimary.textContent = "CONTINUE";
+      btnSecondary.textContent = "RESTART LEVEL";
+      btnSecondary.classList.remove("hidden");
       btnReturnMenu.classList.remove("hidden");
     } else if (mode === "GAME_OVER") {
-      overlayKicker.textContent = "CRITICAL HULL BREACH // SIGNAL LOST";
-      overlayTitle.textContent = "PROBE OFFLINE";
-      overlayDesc.textContent = `The G1287 Spectro-Probe sustained fatal impact in Sector ${currentSector.roman} (${currentSector.name}). Recalibrate and launch again.`;
+      overlayKicker.textContent = `LEVEL ${currentSector.id} // CALIBRATION FAILED`;
+      overlayTitle.textContent = `LEVEL ${currentSector.id} FAILED`;
+      overlayDesc.textContent =
+        state.lossReason ||
+        `The G1287 Spectro-Probe lost calibration stability in Level ${currentSector.id} (${currentSector.name}).`;
       overlayStats.innerHTML = `
-        <div class="stat-box"><small>SECTOR REACHED</small><strong>${currentSector.roman} / V</strong></div>
-        <div class="stat-box"><small>PEAK COMBO</small><strong>x${state.combo.toFixed(1)}</strong></div>
-        <div class="stat-box"><small>FINAL SCORE</small><strong>${Math.floor(state.score)}</strong></div>
+        <div class="stat-box"><small>LOCKS COMPLETED</small><strong>${state.completedLocks} / ${state.totalLocks}</strong></div>
+        <div class="stat-box"><small>MISTAKES</small><strong>${state.incorrectAttempts}</strong></div>
+        <div class="stat-box"><small>SCORE</small><strong>${Math.floor(state.score)}</strong></div>
       `;
       overlayStats.classList.remove("hidden");
-      btnPrimary.textContent = "RETRY SECTOR";
-      btnSecondary.textContent = "RESTART CAMPAIGN";
-      btnSecondary.classList.remove("hidden");
+      btnPrimary.textContent = "RESTART LEVEL";
+      if (state.sectorIndex > 0) {
+        btnSecondary.textContent = "RESTART CAMPAIGN";
+        btnSecondary.classList.remove("hidden");
+      }
       btnReturnMenu.classList.remove("hidden");
     } else if (mode === "VICTORY") {
       overlayKicker.textContent = "ALL 5 SECTORS HARMONIZED // G1287 ONLINE";
@@ -847,13 +855,14 @@
   function retryCurrentSector() {
     input.mouseDown = false;
     input.dragging = false;
+    state.score = state.sectorIndex === 0 ? 0 : state.score;
     state.integrity = state.maxIntegrity;
     state.spectralCharge = state.maxCharge;
     state.combo = 1.0;
     loadSector(state.sectorIndex);
     state.phase = "PLAYING";
     hideOverlay();
-    setStatusFeed(`SECTOR ${currentSector.roman} RESTARTED`);
+    setStatusFeed(`LEVEL ${currentSector.id} RESTARTED`);
   }
 
   function togglePause() {
@@ -960,6 +969,8 @@
           energy: 0,
           maxEnergy: rec.maxEnergy,
           locked: false,
+          validatedBand: null,
+          validatedErrorDeg: null,
           size: 46,
           hitRadius: 21,
           hitFlash: 0,
@@ -1070,14 +1081,39 @@
       state.combo = Math.max(1.0, state.combo - 0.25);
       state.screenShake = Math.max(state.screenShake, 4.5);
 
+      const stabilityPenalty = 15;
+      state.integrity = Math.max(0, state.integrity - stabilityPenalty);
+
       if (lock) {
         lock.warningFlash = 0.58;
       }
 
       SoundFX.mismatch();
       spawnBurst(popupX, popupY, "#ef4444", 10, 145);
-      addFloatingText(popupX, popupY - 22, popupText, popupColor);
+      addFloatingText(popupX, popupY - 22, `${popupText} (-${stabilityPenalty}% HULL)`, popupColor);
       setStatusFeed(feedMessage);
+
+      if (state.integrity <= 0) {
+        state.lossReason = "Calibration stability depleted from repeated alignment errors.";
+        state.phase = "GAME_OVER";
+        showOverlay("GAME_OVER");
+      }
+    },
+
+    validateAllLocks() {
+      if (state.integrity <= 0) return false;
+      if (!receptors.length || receptors.length !== currentSector.receptors.length) return false;
+      if (state.completedLocks !== state.totalLocks || state.completedLockIds.length !== state.totalLocks) {
+        return false;
+      }
+      return receptors.every(
+        (rec) =>
+          rec.locked === true &&
+          rec.energy >= rec.maxEnergy &&
+          rec.validatedBand === rec.band &&
+          rec.validatedErrorDeg !== null &&
+          rec.validatedErrorDeg <= rec.toleranceDeg
+      );
     },
 
     attemptActivation(lock, bandId, power, isConfirmAction = false) {
@@ -1150,6 +1186,8 @@
 
       if (lock.energy >= lock.maxEnergy) {
         lock.locked = true;
+        lock.validatedBand = bandId === "PRISMATIC" ? lock.band : bandId;
+        lock.validatedErrorDeg = (armDiff * 180) / Math.PI;
         lock.lockBurstTimer = 1.15;
         state.campaignCompletedLocks += 1;
         state.score += Math.round(350 * state.combo);
@@ -1248,6 +1286,7 @@
     setStatusFeed(`WARNING: ${label} IMPACT!`);
 
     if (state.integrity <= 0) {
+      state.lossReason = `${label} impact breached probe hull integrity.`;
       state.phase = "GAME_OVER";
       showOverlay("GAME_OVER");
     }
@@ -1740,8 +1779,8 @@
       if (ft.life <= 0) floatingTexts.splice(i, 1);
     }
 
-    // 9. Check Sector Clear Condition using tracked lock state variables
-    if (state.totalLocks > 0 && state.completedLocks >= state.totalLocks) {
+    // 9. Check Sector Win Condition with strict alignment & element validation
+    if (ElementalLockSystem.validateAllLocks()) {
       saveClearedSector(currentSector.id);
       state.score += Math.round(500 + state.integrity * 5);
       SoundFX.sectorClear();
@@ -3181,7 +3220,11 @@
   });
 
   btnSecondary.addEventListener("click", () => {
-    startNewCampaign();
+    if (state.phase === "SECTOR_CLEAR" || state.phase === "PAUSED") {
+      retryCurrentSector();
+    } else {
+      startNewCampaign();
+    }
   });
 
   function fitStageCanvas() {
