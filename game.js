@@ -1,0 +1,1666 @@
+/**
+ * G1287: ORRERY SPECTROSCOPE
+ * Vanilla JavaScript HTML5 Canvas 2D Game Engine
+ */
+(function () {
+  "use strict";
+
+  const { BAND_ORDER, SPECTRAL_BANDS, SECTORS } = window.ORRERY_DATA;
+
+  // Logical canvas coordinates (16:9-ish single-screen stage)
+  const WIDTH = 1120;
+  const HEIGHT = 620;
+  const CX = WIDTH / 2;
+  const CY = HEIGHT / 2;
+
+  // DOM References
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const spectroCanvas = document.getElementById("spectroCanvas");
+  const spectroCtx = spectroCanvas.getContext("2d");
+
+  const hudSectorLabel = document.getElementById("hudSectorLabel");
+  const hudIntegrityText = document.getElementById("hudIntegrityText");
+  const hudIntegrityBar = document.getElementById("hudIntegrityBar");
+  const hudChargeText = document.getElementById("hudChargeText");
+  const hudChargeBar = document.getElementById("hudChargeBar");
+  const hudReceptorsText = document.getElementById("hudReceptorsText");
+  const hudReceptorPips = document.getElementById("hudReceptorPips");
+  const hudScoreText = document.getElementById("hudScoreText");
+  const hudComboText = document.getElementById("hudComboText");
+  const hudDashText = document.getElementById("hudDashText");
+  const hudDashBar = document.getElementById("hudDashBar");
+  const hudStatusFeed = document.getElementById("hudStatusFeed");
+
+  const overlay = document.getElementById("gameOverlay");
+  const overlayKicker = document.getElementById("overlayKicker");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayDesc = document.getElementById("overlayDesc");
+  const overlayBriefing = document.getElementById("overlayBriefing");
+  const overlayStats = document.getElementById("overlayStats");
+  const btnPrimary = document.getElementById("btnPrimary");
+  const btnSecondary = document.getElementById("btnSecondary");
+
+  const btnAudio = document.getElementById("btnAudio");
+  const audioIcon = document.getElementById("audioIcon");
+  const btnPause = document.getElementById("btnPause");
+  const bandButtons = Array.from(document.querySelectorAll(".band-btn"));
+
+  // =========================================================================
+  // 1. SPRITE ASSET LOADER
+  // =========================================================================
+  const SPRITE_MANIFEST = {
+    probe: "assets/sprites/probe.svg",
+    star_core: "assets/sprites/star_core.svg",
+    receptor_RUBY: "assets/sprites/receptor_ruby.svg",
+    receptor_AMBER: "assets/sprites/receptor_amber.svg",
+    receptor_CYAN: "assets/sprites/receptor_cyan.svg",
+    receptor_VIOLET: "assets/sprites/receptor_violet.svg",
+    receptor_locked: "assets/sprites/receptor_locked.svg",
+    prism: "assets/sprites/prism.svg",
+    asteroid: "assets/sprites/asteroid.svg",
+    drone: "assets/sprites/drone.svg",
+    photon: "assets/sprites/photon.svg"
+  };
+
+  const sprites = {};
+  let assetsReady = false;
+
+  function loadAllSprites() {
+    const entries = Object.entries(SPRITE_MANIFEST);
+    const promises = entries.map(([key, src]) => {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          sprites[key] = { img, loaded: true };
+          resolve();
+        };
+        img.onerror = () => {
+          sprites[key] = { img: null, loaded: false };
+          resolve();
+        };
+        img.src = src;
+      });
+    });
+
+    return Promise.all(promises).then(() => {
+      assetsReady = true;
+    });
+  }
+
+  // =========================================================================
+  // 2. WEB AUDIO SYNTHESIZER (Zero external audio files required)
+  // =========================================================================
+  const SoundFX = {
+    ctx: null,
+    muted: false,
+
+    ensureContext() {
+      if (this.muted) return null;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    },
+
+    playTone(freq, duration, type = "sine", volume = 0.08, slideTo = null) {
+      const ac = this.ensureContext();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + duration);
+      }
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    },
+
+    fire(bandId) {
+      const band = SPECTRAL_BANDS[bandId] || SPECTRAL_BANDS.CYAN;
+      this.playTone(band.freqHz * 1.4, 0.11, "triangle", 0.06, band.freqHz * 0.75);
+    },
+
+    switchBand(bandId) {
+      const band = SPECTRAL_BANDS[bandId];
+      if (band) this.playTone(band.freqHz, 0.09, "sine", 0.05);
+    },
+
+    match(bandId) {
+      const band = SPECTRAL_BANDS[bandId] || SPECTRAL_BANDS.CYAN;
+      this.playTone(band.freqHz, 0.16, "sine", 0.09, band.freqHz * 1.25);
+    },
+
+    mismatch() {
+      this.playTone(150, 0.14, "sawtooth", 0.05, 110);
+    },
+
+    refract() {
+      this.playTone(660, 0.14, "sine", 0.07, 990);
+      setTimeout(() => this.playTone(880, 0.14, "triangle", 0.05, 1320), 40);
+    },
+
+    lockReceptor() {
+      [523.25, 659.25, 783.99].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.18, "triangle", 0.07), idx * 55);
+      });
+    },
+
+    pickup() {
+      this.playTone(740, 0.1, "sine", 0.06, 1080);
+    },
+
+    dash() {
+      this.playTone(320, 0.16, "sine", 0.06, 680);
+    },
+
+    hit() {
+      this.playTone(135, 0.22, "sawtooth", 0.09, 52);
+    },
+
+    sectorClear() {
+      [392.0, 493.88, 587.33, 783.99].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.24, "triangle", 0.08), idx * 75);
+      });
+    }
+  };
+
+  // =========================================================================
+  // 3. SPRITE COLLISION GEOMETRY HELPERS
+  // =========================================================================
+  const Collision = {
+    circleVsCircle(ax, ay, ar, bx, by, br) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const sumR = ar + br;
+      return dx * dx + dy * dy <= sumR * sumR;
+    },
+
+    segmentVsCircle(x1, y1, x2, y2, cx, cy, r) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return this.circleVsCircle(x1, y1, 0, cx, cy, r);
+      let t = ((cx - x1) * dx + (cy - y1) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      const nearX = x1 + t * dx;
+      const nearY = y1 + t * dy;
+      const distX = cx - nearX;
+      const distY = cy - nearY;
+      return distX * distX + distY * distY <= r * r;
+    },
+
+    clampToPlayfield(entity, margin) {
+      let clamped = false;
+      if (entity.x < margin) {
+        entity.x = margin;
+        entity.vx = Math.abs(entity.vx) * 0.4;
+        clamped = true;
+      } else if (entity.x > WIDTH - margin) {
+        entity.x = WIDTH - margin;
+        entity.vx = -Math.abs(entity.vx) * 0.4;
+        clamped = true;
+      }
+      if (entity.y < margin) {
+        entity.y = margin;
+        entity.vy = Math.abs(entity.vy) * 0.4;
+        clamped = true;
+      } else if (entity.y > HEIGHT - margin) {
+        entity.y = HEIGHT - margin;
+        entity.vy = -Math.abs(entity.vy) * 0.4;
+        clamped = true;
+      }
+      return clamped;
+    }
+  };
+
+  // =========================================================================
+  // 4. CUSTOM STATE VARIABLES & ENTITY COLLECTIONS
+  // =========================================================================
+  const state = {
+    phase: "TITLE", // TITLE | PLAYING | PAUSED | SECTOR_CLEAR | GAME_OVER | VICTORY
+    sectorIndex: 0,
+    activeBand: "RUBY",
+    integrity: 100,
+    maxIntegrity: 100,
+    spectralCharge: 100,
+    maxCharge: 100,
+    score: 0,
+    combo: 1.0,
+    comboTimer: 0,
+    dashCooldown: 0,
+    dashMaxCooldown: 2.2,
+    dashActive: 0,
+    invulnTimer: 0,
+    fireCooldown: 0,
+    orreryClock: 0,
+    photonSpawnTimer: 0,
+    droneRespawnQueue: [],
+    screenShake: 0,
+    wavePhase: 0,
+    shotsFired: 0,
+    shotsMatched: 0,
+    statusFeed: "STANDBY — READY FOR LAUNCH"
+  };
+
+  const probe = {
+    x: CX,
+    y: CY + 190,
+    vx: 0,
+    vy: 0,
+    angle: -Math.PI / 2,
+    size: 46,
+    hitRadius: 17,
+    thrusting: false,
+    hitFlash: 0,
+    trail: []
+  };
+
+  const input = {
+    keys: new Set(),
+    mouseX: CX,
+    mouseY: CY - 100,
+    mouseDown: false
+  };
+
+  // Active sector dynamic entities
+  let currentSector = SECTORS[0];
+  let rings = [];
+  let receptors = [];
+  let prisms = [];
+  let asteroids = [];
+  let drones = [];
+  let photons = [];
+  let pulses = [];
+  let sweepers = [];
+  let particles = [];
+  let shockwaves = [];
+  let floatingTexts = [];
+  let backgroundStars = [];
+
+  // =========================================================================
+  // 5. BACKGROUND STARFIELD & SECTOR INITIALIZATION
+  // =========================================================================
+  function initBackgroundStars() {
+    backgroundStars = [];
+    for (let i = 0; i < 110; i++) {
+      backgroundStars.push({
+        x: Math.random() * WIDTH,
+        y: Math.random() * HEIGHT,
+        r: 0.6 + Math.random() * 1.6,
+        alpha: 0.25 + Math.random() * 0.65,
+        twinkleSpeed: 0.8 + Math.random() * 2.2,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function loadSector(index) {
+    state.sectorIndex = index;
+    currentSector = SECTORS[index];
+    state.orreryClock = 0;
+    state.photonSpawnTimer = 0.8;
+    state.droneRespawnQueue = [];
+    state.dashCooldown = 0;
+    state.dashActive = 0;
+    state.invulnTimer = 1.0;
+    state.fireCooldown = 0;
+    state.spectralCharge = Math.max(state.spectralCharge, 75);
+    state.shotsFired = 0;
+    state.shotsMatched = 0;
+
+    // Position probe safely at bottom outer perimeter
+    const startRadius = Math.min(265, currentSector.rings[currentSector.rings.length - 1].radius + 32);
+    probe.x = CX;
+    probe.y = CY + startRadius;
+    probe.vx = 0;
+    probe.vy = 0;
+    probe.angle = -Math.PI / 2;
+    probe.hitFlash = 0;
+    probe.trail = [];
+
+    rings = currentSector.rings.map((r) => ({
+      radius: r.radius,
+      speed: r.speed,
+      tickCount: r.tickCount,
+      rotation: Math.random() * Math.PI * 2
+    }));
+
+    receptors = currentSector.receptors.map((rec, idx) => {
+      const ring = rings[rec.ringIndex];
+      return {
+        id: idx,
+        ringIndex: rec.ringIndex,
+        angle: rec.angle,
+        band: rec.band,
+        energy: 0,
+        maxEnergy: rec.maxEnergy,
+        locked: false,
+        size: 46,
+        hitRadius: 21,
+        hitFlash: 0,
+        x: CX + Math.cos(rec.angle) * ring.radius,
+        y: CY + Math.sin(rec.angle) * ring.radius
+      };
+    });
+
+    prisms = currentSector.prisms.map((p, idx) => {
+      const ring = rings[p.ringIndex];
+      return {
+        id: idx,
+        ringIndex: p.ringIndex,
+        angle: p.angle,
+        speedOffset: p.speedOffset || 0,
+        spin: 0,
+        size: 44,
+        hitRadius: 20,
+        pulseGlow: 0,
+        x: CX + Math.cos(p.angle) * ring.radius,
+        y: CY + Math.sin(p.angle) * ring.radius
+      };
+    });
+
+    asteroids = currentSector.asteroids.map((a, idx) => {
+      const ring = rings[a.ringIndex];
+      return {
+        id: idx,
+        ringIndex: a.ringIndex,
+        angle: a.angle,
+        speedOffset: a.speedOffset || 0,
+        size: a.size,
+        hitRadius: a.size * 0.42,
+        hp: a.hp,
+        maxHp: a.hp,
+        spin: Math.random() * Math.PI * 2,
+        spinSpeed: (Math.random() - 0.5) * 1.6,
+        hitFlash: 0,
+        x: CX + Math.cos(a.angle) * ring.radius,
+        y: CY + Math.sin(a.angle) * ring.radius
+      };
+    });
+
+    drones = [];
+    for (let i = 0; i < currentSector.drones.count; i++) {
+      spawnDrone(i);
+    }
+
+    sweepers = [];
+    for (let i = 0; i < currentSector.sweepers.count; i++) {
+      sweepers.push({
+        angle: (Math.PI * 2 * i) / currentSector.sweepers.count + 0.5,
+        speed: currentSector.sweepers.speed,
+        length: currentSector.sweepers.length
+      });
+    }
+
+    photons = [];
+    for (let i = 0; i < 3; i++) {
+      spawnPhoton();
+    }
+
+    pulses = [];
+    particles = [];
+    shockwaves = [];
+    floatingTexts = [];
+
+    // Ensure starting band matches at least one receptor in sector
+    if (receptors.length > 0) {
+      setActiveBand(receptors[0].band, true);
+    }
+
+    buildReceptorPips();
+    setStatusFeed(`SECTOR ${currentSector.roman}: ${currentSector.name}`);
+    updateHUD();
+  }
+
+  function spawnDrone(slotIndex) {
+    const angle = (Math.PI * 2 * (slotIndex + 0.5)) / Math.max(1, currentSector.drones.count);
+    const dist = 240;
+    drones.push({
+      x: CX + Math.cos(angle) * dist,
+      y: CY + Math.sin(angle) * dist,
+      vx: 0,
+      vy: 0,
+      speed: currentSector.drones.speed,
+      size: 38,
+      hitRadius: 16,
+      hp: 2,
+      spin: 0,
+      hitFlash: 0
+    });
+  }
+
+  function spawnPhoton() {
+    if (photons.length >= currentSector.maxPhotons) return;
+    const minR = currentSector.starRadius + 46;
+    const maxR = rings[rings.length - 1].radius + 26;
+    const r = minR + Math.random() * (maxR - minR);
+    const angle = Math.random() * Math.PI * 2;
+    const bandId = BAND_ORDER[Math.floor(Math.random() * BAND_ORDER.length)];
+    photons.push({
+      x: CX + Math.cos(angle) * r,
+      y: CY + Math.sin(angle) * r,
+      baseRadius: r,
+      angle: angle,
+      orbitSpeed: (Math.random() > 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.14),
+      bobPhase: Math.random() * Math.PI * 2,
+      size: 28,
+      hitRadius: 14,
+      band: bandId
+    });
+  }
+
+  // =========================================================================
+  // 6. HUD & OVERLAY MANAGEMENT
+  // =========================================================================
+  function setStatusFeed(msg) {
+    state.statusFeed = msg;
+    hudStatusFeed.textContent = msg;
+  }
+
+  function setActiveBand(bandId, silent = false) {
+    if (!SPECTRAL_BANDS[bandId]) return;
+    state.activeBand = bandId;
+    bandButtons.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.band === bandId);
+    });
+    if (!silent) {
+      SoundFX.switchBand(bandId);
+      const b = SPECTRAL_BANDS[bandId];
+      setStatusFeed(`FILTER LOCKED: ${b.wavelengthNm}nm ${b.line} ${b.name}`);
+    }
+  }
+
+  function cycleBand(direction) {
+    const idx = BAND_ORDER.indexOf(state.activeBand);
+    const nextIdx = (idx + direction + BAND_ORDER.length) % BAND_ORDER.length;
+    setActiveBand(BAND_ORDER[nextIdx]);
+  }
+
+  function buildReceptorPips() {
+    hudReceptorPips.innerHTML = "";
+    receptors.forEach((rec) => {
+      const pip = document.createElement("span");
+      pip.className = "pip" + (rec.locked ? " locked" : "");
+      pip.style.borderColor = SPECTRAL_BANDS[rec.band].color;
+      hudReceptorPips.appendChild(pip);
+    });
+  }
+
+  function updateHUD() {
+    hudSectorLabel.textContent = `SECTOR ${currentSector.roman} / V — ${currentSector.name}`;
+
+    const integrityPct = Math.max(0, Math.round((state.integrity / state.maxIntegrity) * 100));
+    hudIntegrityText.textContent = `${integrityPct}%`;
+    hudIntegrityBar.style.width = `${integrityPct}%`;
+    hudIntegrityBar.classList.toggle("critical", integrityPct <= 30);
+
+    const chargePct = Math.max(0, Math.round((state.spectralCharge / state.maxCharge) * 100));
+    hudChargeText.textContent = `${chargePct}%`;
+    hudChargeBar.style.width = `${chargePct}%`;
+
+    const lockedCount = receptors.filter((r) => r.locked).length;
+    hudReceptorsText.textContent = `${lockedCount} / ${receptors.length}`;
+    const pips = hudReceptorPips.children;
+    for (let i = 0; i < receptors.length && i < pips.length; i++) {
+      pips[i].classList.toggle("locked", receptors[i].locked);
+    }
+
+    hudScoreText.textContent = String(Math.floor(state.score)).padStart(6, "0");
+    hudComboText.textContent = `x${state.combo.toFixed(1)}`;
+
+    const dashReadyPct =
+      state.dashCooldown <= 0
+        ? 100
+        : Math.max(0, Math.round((1 - state.dashCooldown / state.dashMaxCooldown) * 100));
+    hudDashBar.style.width = `${dashReadyPct}%`;
+    hudDashText.textContent = state.dashCooldown <= 0 ? "READY" : `${state.dashCooldown.toFixed(1)}s`;
+  }
+
+  function showOverlay(mode) {
+    overlay.classList.add("visible");
+    overlayBriefing.classList.add("hidden");
+    overlayStats.classList.add("hidden");
+    btnSecondary.classList.add("hidden");
+
+    if (mode === "TITLE") {
+      overlayKicker.textContent = "ORBITAL OBSERVATORY INSTRUMENT // MODEL G1287";
+      overlayTitle.textContent = "G1287: ORRERY SPECTROSCOPE";
+      overlayDesc.textContent =
+        "Pilot the G1287 Spectro-Probe across rotating celestial brass rings. Match your active wavelength filter to calibrate orbiting Receptors, refract beams through Prisms, and harvest Photons.";
+      overlayBriefing.classList.remove("hidden");
+      btnPrimary.textContent = "INITIATE CALIBRATION";
+    } else if (mode === "PAUSED") {
+      overlayKicker.textContent = `SECTOR ${currentSector.roman} // TELEMETRY SUSPENDED`;
+      overlayTitle.textContent = "CALIBRATION PAUSED";
+      overlayDesc.textContent = currentSector.briefing;
+      overlayBriefing.classList.remove("hidden");
+      btnPrimary.textContent = "RESUME FLIGHT";
+      btnSecondary.textContent = "RESTART CAMPAIGN";
+      btnSecondary.classList.remove("hidden");
+    } else if (mode === "SECTOR_CLEAR") {
+      const nextSector = SECTORS[state.sectorIndex + 1];
+      const acc = state.shotsFired > 0 ? Math.round((state.shotsMatched / state.shotsFired) * 100) : 100;
+      overlayKicker.textContent = `SECTOR ${currentSector.roman} CALIBRATION LOCKED`;
+      overlayTitle.textContent = `${currentSector.name} COMPLETE`;
+      overlayDesc.textContent = nextSector
+        ? `Next Target — Sector ${nextSector.roman}: ${nextSector.name}. ${nextSector.briefing}`
+        : "All sectors calibrated.";
+      overlayStats.innerHTML = `
+        <div class="stat-box"><small>SECTOR TIME</small><strong>${state.orreryClock.toFixed(1)}s</strong></div>
+        <div class="stat-box"><small>BEAM ACCURACY</small><strong>${acc}%</strong></div>
+        <div class="stat-box"><small>TOTAL SCORE</small><strong>${Math.floor(state.score)}</strong></div>
+      `;
+      overlayStats.classList.remove("hidden");
+      btnPrimary.textContent = `ENTER SECTOR ${nextSector.roman}`;
+    } else if (mode === "GAME_OVER") {
+      overlayKicker.textContent = "CRITICAL HULL BREACH // SIGNAL LOST";
+      overlayTitle.textContent = "PROBE OFFLINE";
+      overlayDesc.textContent = `The G1287 Spectro-Probe sustained fatal impact in Sector ${currentSector.roman} (${currentSector.name}). Recalibrate and launch again.`;
+      overlayStats.innerHTML = `
+        <div class="stat-box"><small>SECTOR REACHED</small><strong>${currentSector.roman} / V</strong></div>
+        <div class="stat-box"><small>PEAK COMBO</small><strong>x${state.combo.toFixed(1)}</strong></div>
+        <div class="stat-box"><small>FINAL SCORE</small><strong>${Math.floor(state.score)}</strong></div>
+      `;
+      overlayStats.classList.remove("hidden");
+      btnPrimary.textContent = "RETRY SECTOR";
+      btnSecondary.textContent = "RESTART CAMPAIGN";
+      btnSecondary.classList.remove("hidden");
+    } else if (mode === "VICTORY") {
+      overlayKicker.textContent = "ALL 5 SECTORS HARMONIZED // G1287 ONLINE";
+      overlayTitle.textContent = "ORRERY FULLY CALIBRATED";
+      overlayDesc.textContent =
+        "Spectroscopic resonance achieved across every brass ring of the G1287 Orrery. Stellar spectral lines locked at peak coherence!";
+      overlayStats.innerHTML = `
+        <div class="stat-box"><small>HULL REMAINING</small><strong>${Math.round(state.integrity)}%</strong></div>
+        <div class="stat-box"><small>SECTORS CLEARED</small><strong>5 / 5</strong></div>
+        <div class="stat-box"><small>FINAL SCORE</small><strong>${Math.floor(state.score)}</strong></div>
+      `;
+      overlayStats.classList.remove("hidden");
+      btnPrimary.textContent = "PLAY NEW CAMPAIGN";
+    }
+  }
+
+  function hideOverlay() {
+    overlay.classList.remove("visible");
+  }
+
+  // =========================================================================
+  // 7. GAMEPLAY ACTIONS & FEEDBACK HELPERS
+  // =========================================================================
+  function startNewCampaign() {
+    state.score = 0;
+    state.combo = 1.0;
+    state.comboTimer = 0;
+    state.integrity = state.maxIntegrity;
+    state.spectralCharge = state.maxCharge;
+    loadSector(0);
+    state.phase = "PLAYING";
+    hideOverlay();
+  }
+
+  function retryCurrentSector() {
+    state.integrity = state.maxIntegrity;
+    state.spectralCharge = state.maxCharge;
+    state.combo = 1.0;
+    loadSector(state.sectorIndex);
+    state.phase = "PLAYING";
+    hideOverlay();
+  }
+
+  function togglePause() {
+    if (state.phase === "PLAYING") {
+      state.phase = "PAUSED";
+      showOverlay("PAUSED");
+    } else if (state.phase === "PAUSED") {
+      state.phase = "PLAYING";
+      hideOverlay();
+    }
+  }
+
+  function addFloatingText(x, y, text, color) {
+    floatingTexts.push({
+      x,
+      y,
+      vy: -36,
+      text,
+      color,
+      life: 0.95,
+      maxLife: 0.95
+    });
+  }
+
+  function spawnBurst(x, y, color, count = 12, speed = 150) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = speed * (0.35 + Math.random() * 0.75);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: 1.8 + Math.random() * 2.8,
+        color,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7
+      });
+    }
+  }
+
+  function spawnShockwave(x, y, color, maxRadius = 64) {
+    shockwaves.push({
+      x,
+      y,
+      r: 8,
+      maxRadius,
+      color,
+      life: 0.45,
+      maxLife: 0.45
+    });
+  }
+
+  function triggerDash() {
+    if (state.phase !== "PLAYING" || state.dashCooldown > 0) return;
+
+    let dx = 0;
+    let dy = 0;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) dy -= 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) dy += 1;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) dx -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) dx += 1;
+
+    if (dx === 0 && dy === 0) {
+      dx = Math.cos(probe.angle);
+      dy = Math.sin(probe.angle);
+    } else {
+      const len = Math.hypot(dx, dy);
+      dx /= len;
+      dy /= len;
+    }
+
+    probe.vx = dx * 590;
+    probe.vy = dy * 590;
+    state.dashActive = 0.24;
+    state.invulnTimer = Math.max(state.invulnTimer, 0.36);
+    state.dashCooldown = state.dashMaxCooldown;
+
+    SoundFX.dash();
+    const bandColor = SPECTRAL_BANDS[state.activeBand].color;
+    spawnBurst(probe.x, probe.y, bandColor, 14, 180);
+    setStatusFeed("PHASE-DASH ENGAGED");
+  }
+
+  function firePulse() {
+    if (state.fireCooldown > 0) return;
+    if (state.spectralCharge < 6) {
+      setStatusFeed("LOW SPECTRO-CHARGE — HARVEST PHOTONS");
+      state.fireCooldown = 0.22;
+      return;
+    }
+
+    state.spectralCharge -= 6;
+    state.fireCooldown = 0.16;
+    state.shotsFired += 1;
+
+    const speed = 560;
+    const muzzleDist = 24;
+    const bandId = state.activeBand;
+    pulses.push({
+      x: probe.x + Math.cos(probe.angle) * muzzleDist,
+      y: probe.y + Math.sin(probe.angle) * muzzleDist,
+      vx: Math.cos(probe.angle) * speed + probe.vx * 0.18,
+      vy: Math.sin(probe.angle) * speed + probe.vy * 0.18,
+      band: bandId,
+      hitRadius: 8,
+      power: 1,
+      life: 1.55,
+      refractedPrismIds: new Set()
+    });
+
+    SoundFX.fire(bandId);
+  }
+
+  function damageProbe(amount, sourceX, sourceY, label) {
+    if (state.invulnTimer > 0 || state.dashActive > 0) return;
+
+    state.integrity = Math.max(0, state.integrity - amount);
+    state.invulnTimer = 0.9;
+    state.combo = 1.0;
+    state.comboTimer = 0;
+    state.screenShake = 11;
+    probe.hitFlash = 0.32;
+
+    const angle = Math.atan2(probe.y - sourceY, probe.x - sourceX);
+    probe.vx += Math.cos(angle) * 240;
+    probe.vy += Math.sin(angle) * 240;
+
+    SoundFX.hit();
+    spawnBurst(probe.x, probe.y, "#f43f5e", 18, 220);
+    addFloatingText(probe.x, probe.y - 24, `-${amount} HULL (${label})`, "#fda4af");
+    setStatusFeed(`WARNING: ${label} IMPACT!`);
+
+    if (state.integrity <= 0) {
+      state.phase = "GAME_OVER";
+      showOverlay("GAME_OVER");
+    }
+  }
+
+  // =========================================================================
+  // 8. MAIN UPDATE SIMULATION LOOP
+  // =========================================================================
+  function update(dt) {
+    state.wavePhase += dt * 4.5;
+
+    if (state.phase !== "PLAYING") return;
+
+    state.orreryClock += dt;
+    if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - dt * 28);
+    if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+    if (state.dashActive > 0) state.dashActive = Math.max(0, state.dashActive - dt);
+    if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
+    if (state.fireCooldown > 0) state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+    if (probe.hitFlash > 0) probe.hitFlash = Math.max(0, probe.hitFlash - dt);
+
+    if (state.combo > 1.0) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) {
+        state.combo = Math.max(1.0, state.combo - 0.5);
+        state.comboTimer = 3.0;
+      }
+    }
+
+    // Passive Spectro-Charge regen (faster near the central Star Core)
+    const distFromCore = Math.hypot(probe.x - CX, probe.y - CY);
+    const coreBonus = distFromCore < 155 ? 14 : 7.5;
+    state.spectralCharge = Math.min(state.maxCharge, state.spectralCharge + coreBonus * dt);
+
+    // 1. Update Probe Movement & Aiming
+    let ax = 0;
+    let ay = 0;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) ay -= 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) ay += 1;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) ax -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) ax += 1;
+
+    probe.thrusting = ax !== 0 || ay !== 0;
+    if (probe.thrusting && state.dashActive <= 0) {
+      const len = Math.hypot(ax, ay);
+      const accel = 980;
+      probe.vx += (ax / len) * accel * dt;
+      probe.vy += (ay / len) * accel * dt;
+    }
+
+    // Smooth inertial damping
+    const damping = state.dashActive > 0 ? Math.pow(0.25, dt) : Math.pow(0.035, dt);
+    probe.vx *= damping;
+    probe.vy *= damping;
+
+    const maxSpeed = state.dashActive > 0 ? 620 : 300;
+    const spd = Math.hypot(probe.vx, probe.vy);
+    if (spd > maxSpeed) {
+      probe.vx = (probe.vx / spd) * maxSpeed;
+      probe.vy = (probe.vy / spd) * maxSpeed;
+    }
+
+    probe.x += probe.vx * dt;
+    probe.y += probe.vy * dt;
+    Collision.clampToPlayfield(probe, 26);
+
+    // Aim toward mouse cursor
+    probe.angle = Math.atan2(input.mouseY - probe.y, input.mouseX - probe.x);
+
+    // Trail history for Phase-Dash & thrust
+    probe.trail.unshift({ x: probe.x, y: probe.y, angle: probe.angle, alpha: state.dashActive > 0 ? 0.65 : 0.25 });
+    if (probe.trail.length > 8) probe.trail.pop();
+
+    // Firing
+    if (input.mouseDown || input.keys.has("Space")) {
+      firePulse();
+    }
+
+    // 2. Update Concentric Rings & Orbital Entities
+    rings.forEach((ring) => {
+      ring.rotation += ring.speed * dt;
+    });
+
+    receptors.forEach((rec) => {
+      const ring = rings[rec.ringIndex];
+      rec.angle += ring.speed * dt;
+      rec.x = CX + Math.cos(rec.angle) * ring.radius;
+      rec.y = CY + Math.sin(rec.angle) * ring.radius;
+      if (rec.hitFlash > 0) rec.hitFlash = Math.max(0, rec.hitFlash - dt);
+    });
+
+    prisms.forEach((prism) => {
+      const ring = rings[prism.ringIndex];
+      prism.angle += (ring.speed + prism.speedOffset) * dt;
+      prism.spin += 0.9 * dt;
+      prism.x = CX + Math.cos(prism.angle) * ring.radius;
+      prism.y = CY + Math.sin(prism.angle) * ring.radius;
+      if (prism.pulseGlow > 0) prism.pulseGlow = Math.max(0, prism.pulseGlow - dt);
+    });
+
+    asteroids.forEach((ast) => {
+      const ring = rings[ast.ringIndex];
+      ast.angle += (ring.speed + ast.speedOffset) * dt;
+      ast.spin += ast.spinSpeed * dt;
+      ast.x = CX + Math.cos(ast.angle) * ring.radius;
+      ast.y = CY + Math.sin(ast.angle) * ring.radius;
+      if (ast.hitFlash > 0) ast.hitFlash = Math.max(0, ast.hitFlash - dt);
+    });
+
+    // 3. Update Coronal Sweepers
+    sweepers.forEach((sw) => {
+      sw.angle += sw.speed * dt;
+      const x1 = CX + Math.cos(sw.angle) * (currentSector.starRadius + 6);
+      const y1 = CY + Math.sin(sw.angle) * (currentSector.starRadius + 6);
+      const x2 = CX + Math.cos(sw.angle) * sw.length;
+      const y2 = CY + Math.sin(sw.angle) * sw.length;
+
+      if (Collision.segmentVsCircle(x1, y1, x2, y2, probe.x, probe.y, probe.hitRadius - 2)) {
+        damageProbe(16, CX, CY, "CORONAL BEAM");
+      }
+    });
+
+    // 4. Update Interference Drones & Respawns
+    for (let i = state.droneRespawnQueue.length - 1; i >= 0; i--) {
+      state.droneRespawnQueue[i] -= dt;
+      if (state.droneRespawnQueue[i] <= 0) {
+        state.droneRespawnQueue.splice(i, 1);
+        spawnDrone(i);
+      }
+    }
+
+    drones.forEach((drone) => {
+      const toProbeX = probe.x - drone.x;
+      const toProbeY = probe.y - drone.y;
+      const dist = Math.hypot(toProbeX, toProbeY) || 1;
+      // Gentle pursuit + slight orbital tangent
+      const tangentX = -toProbeY / dist;
+      const tangentY = toProbeX / dist;
+      drone.vx = (toProbeX / dist) * drone.speed * 0.85 + tangentX * drone.speed * 0.45;
+      drone.vy = (toProbeY / dist) * drone.speed * 0.85 + tangentY * drone.speed * 0.45;
+      drone.x += drone.vx * dt;
+      drone.y += drone.vy * dt;
+      drone.spin += 2.6 * dt;
+      if (drone.hitFlash > 0) drone.hitFlash = Math.max(0, drone.hitFlash - dt);
+    });
+
+    // 5. Update Photons
+    state.photonSpawnTimer -= dt;
+    if (state.photonSpawnTimer <= 0) {
+      state.photonSpawnTimer = currentSector.photonInterval;
+      spawnPhoton();
+    }
+
+    photons.forEach((ph) => {
+      ph.angle += ph.orbitSpeed * dt;
+      ph.bobPhase += dt * 3.2;
+      const r = ph.baseRadius + Math.sin(ph.bobPhase) * 6;
+      ph.x = CX + Math.cos(ph.angle) * r;
+      ph.y = CY + Math.sin(ph.angle) * r;
+    });
+
+    // 6. Sprite-vs-Sprite Collisions (Probe vs World)
+    // Probe vs Star Core
+    if (Collision.circleVsCircle(probe.x, probe.y, probe.hitRadius, CX, CY, currentSector.starRadius - 4)) {
+      const pushAngle = Math.atan2(probe.y - CY, probe.x - CX);
+      probe.x = CX + Math.cos(pushAngle) * (currentSector.starRadius + probe.hitRadius + 2);
+      probe.y = CY + Math.sin(pushAngle) * (currentSector.starRadius + probe.hitRadius + 2);
+      damageProbe(12, CX, CY, "SOLAR CORE");
+    }
+
+    // Probe vs Photons
+    for (let i = photons.length - 1; i >= 0; i--) {
+      const ph = photons[i];
+      if (Collision.circleVsCircle(probe.x, probe.y, probe.hitRadius + 4, ph.x, ph.y, ph.hitRadius)) {
+        state.spectralCharge = Math.min(state.maxCharge, state.spectralCharge + 22);
+        const pts = Math.round(50 * state.combo);
+        state.score += pts;
+        state.combo = Math.min(5.0, state.combo + 0.1);
+        state.comboTimer = 4.5;
+        SoundFX.pickup();
+        spawnBurst(ph.x, ph.y, SPECTRAL_BANDS[ph.band].color, 10, 130);
+        addFloatingText(ph.x, ph.y - 12, `+${pts} PHOTON`, "#bae6fd");
+        photons.splice(i, 1);
+      }
+    }
+
+    // Probe vs Asteroids
+    for (let i = 0; i < asteroids.length; i++) {
+      const ast = asteroids[i];
+      if (Collision.circleVsCircle(probe.x, probe.y, probe.hitRadius, ast.x, ast.y, ast.hitRadius)) {
+        damageProbe(18, ast.x, ast.y, "ASTEROID");
+        break;
+      }
+    }
+
+    // Probe vs Drones
+    for (let i = drones.length - 1; i >= 0; i--) {
+      const d = drones[i];
+      if (Collision.circleVsCircle(probe.x, probe.y, probe.hitRadius, d.x, d.y, d.hitRadius)) {
+        state.spectralCharge = Math.max(0, state.spectralCharge - 12);
+        damageProbe(14, d.x, d.y, "INTERFERENCE DRONE");
+        break;
+      }
+    }
+
+    // 7. Update Pulses & Pulse-vs-Sprite Collisions
+    for (let i = pulses.length - 1; i >= 0; i--) {
+      const p = pulses[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+
+      if (p.life <= 0 || p.x < -20 || p.x > WIDTH + 20 || p.y < -20 || p.y > HEIGHT + 20) {
+        pulses.splice(i, 1);
+        continue;
+      }
+
+      // Pulse vs Star Core (absorbed)
+      if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, CX, CY, currentSector.starRadius - 8)) {
+        spawnBurst(p.x, p.y, "#fde047", 5, 90);
+        pulses.splice(i, 1);
+        continue;
+      }
+
+      // Pulse vs Prism (Refract & Split!)
+      let consumed = false;
+      for (let j = 0; j < prisms.length; j++) {
+        const prism = prisms[j];
+        if (
+          !p.refractedPrismIds.has(prism.id) &&
+          Collision.circleVsCircle(p.x, p.y, p.hitRadius, prism.x, prism.y, prism.hitRadius)
+        ) {
+          p.refractedPrismIds.add(prism.id);
+          p.band = "PRISMATIC";
+          p.power = 2;
+          p.vx *= 1.18;
+          p.vy *= 1.18;
+          p.life = Math.max(p.life, 1.1);
+          prism.pulseGlow = 0.5;
+
+          // Spawn twin angled refracted bolt
+          const baseAngle = Math.atan2(p.vy, p.vx);
+          const speed = Math.hypot(p.vx, p.vy);
+          const splitAngle = baseAngle + (Math.random() > 0.5 ? 0.24 : -0.24);
+          const cloneSet = new Set(p.refractedPrismIds);
+          pulses.push({
+            x: prism.x + Math.cos(splitAngle) * 22,
+            y: prism.y + Math.sin(splitAngle) * 22,
+            vx: Math.cos(splitAngle) * speed,
+            vy: Math.sin(splitAngle) * speed,
+            band: "PRISMATIC",
+            hitRadius: 9,
+            power: 2,
+            life: 1.0,
+            refractedPrismIds: cloneSet
+          });
+
+          SoundFX.refract();
+          spawnShockwave(prism.x, prism.y, "#e0f2fe", 52);
+          addFloatingText(prism.x, prism.y - 22, "REFRACTED x2!", "#fef08a");
+          setStatusFeed("PRISM REFRACTION — FULL SPECTRUM SPLIT");
+          break;
+        }
+      }
+
+      // Pulse vs Receptors
+      for (let j = 0; j < receptors.length; j++) {
+        const rec = receptors[j];
+        if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, rec.x, rec.y, rec.hitRadius)) {
+          consumed = true;
+          if (rec.locked) {
+            spawnBurst(p.x, p.y, "#4ade80", 6, 90);
+          } else if (p.band === rec.band || p.band === "PRISMATIC") {
+            state.shotsMatched += 1;
+            rec.energy = Math.min(rec.maxEnergy, rec.energy + p.power);
+            rec.hitFlash = 0.22;
+            state.combo = Math.min(5.0, state.combo + 0.25);
+            state.comboTimer = 5.0;
+
+            const gain = Math.round(120 * p.power * state.combo);
+            state.score += gain;
+
+            if (rec.energy >= rec.maxEnergy) {
+              rec.locked = true;
+              state.score += Math.round(350 * state.combo);
+              SoundFX.lockReceptor();
+              spawnShockwave(rec.x, rec.y, "#4ade80", 78);
+              spawnBurst(rec.x, rec.y, "#4ade80", 20, 210);
+              addFloatingText(rec.x, rec.y - 26, "RECEPTOR LOCKED!", "#4ade80");
+              setStatusFeed(`RECEPTOR LOCKED (${receptors.filter((r) => r.locked).length}/${receptors.length})`);
+            } else {
+              SoundFX.match(rec.band);
+              spawnBurst(rec.x, rec.y, SPECTRAL_BANDS[rec.band].color, 10, 140);
+              addFloatingText(rec.x, rec.y - 20, `+${gain} MATCH`, SPECTRAL_BANDS[rec.band].core);
+            }
+          } else {
+            state.combo = Math.max(1.0, state.combo - 0.3);
+            SoundFX.mismatch();
+            spawnBurst(p.x, p.y, "#94a3b8", 7, 100);
+            const needed = SPECTRAL_BANDS[rec.band];
+            addFloatingText(rec.x, rec.y - 20, `NEED ${needed.name} [${needed.key}]`, needed.color);
+            setStatusFeed(`WAVELENGTH MISMATCH — SWITCH TO [${needed.key}] ${needed.name}`);
+          }
+          break;
+        }
+      }
+      if (consumed) {
+        pulses.splice(i, 1);
+        continue;
+      }
+
+      // Pulse vs Asteroids
+      for (let j = asteroids.length - 1; j >= 0; j--) {
+        const ast = asteroids[j];
+        if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, ast.x, ast.y, ast.hitRadius)) {
+          consumed = true;
+          ast.hp -= p.power;
+          ast.hitFlash = 0.18;
+          spawnBurst(p.x, p.y, "#94a3b8", 8, 120);
+          if (ast.hp <= 0) {
+            const pts = Math.round(140 * state.combo);
+            state.score += pts;
+            spawnShockwave(ast.x, ast.y, "#cbd5e1", 52);
+            spawnBurst(ast.x, ast.y, "#fbbf24", 16, 175);
+            addFloatingText(ast.x, ast.y - 18, `+${pts} SHATTER`, "#fde68a");
+            // Drop a bonus photon
+            photons.push({
+              x: ast.x,
+              y: ast.y,
+              baseRadius: Math.hypot(ast.x - CX, ast.y - CY),
+              angle: Math.atan2(ast.y - CY, ast.x - CX),
+              orbitSpeed: 0.12,
+              bobPhase: 0,
+              size: 28,
+              hitRadius: 14,
+              band: state.activeBand
+            });
+            asteroids.splice(j, 1);
+          }
+          break;
+        }
+      }
+      if (consumed) {
+        pulses.splice(i, 1);
+        continue;
+      }
+
+      // Pulse vs Drones
+      for (let j = drones.length - 1; j >= 0; j--) {
+        const d = drones[j];
+        if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, d.x, d.y, d.hitRadius)) {
+          consumed = true;
+          d.hp -= p.power;
+          d.hitFlash = 0.18;
+          spawnBurst(p.x, p.y, "#ec4899", 9, 140);
+          if (d.hp <= 0) {
+            const pts = Math.round(200 * state.combo);
+            state.score += pts;
+            spawnShockwave(d.x, d.y, "#f472b6", 56);
+            addFloatingText(d.x, d.y - 18, `+${pts} DRONE CLEARED`, "#fbcfe8");
+            drones.splice(j, 1);
+            state.droneRespawnQueue.push(9.5);
+          }
+          break;
+        }
+      }
+      if (consumed) {
+        pulses.splice(i, 1);
+      }
+    }
+
+    // 8. Update Visual FX (Particles, Shockwaves, Floating Text)
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= Math.pow(0.15, dt);
+      pt.vy *= Math.pow(0.15, dt);
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.life -= dt;
+      const progress = 1 - sw.life / sw.maxLife;
+      sw.r = 8 + (sw.maxRadius - 8) * progress;
+      if (sw.life <= 0) shockwaves.splice(i, 1);
+    }
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y += ft.vy * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+
+    // 9. Check Sector Clear Condition
+    if (receptors.length > 0 && receptors.every((r) => r.locked)) {
+      state.score += Math.round(500 + state.integrity * 5);
+      SoundFX.sectorClear();
+      if (state.sectorIndex + 1 < SECTORS.length) {
+        state.phase = "SECTOR_CLEAR";
+        showOverlay("SECTOR_CLEAR");
+      } else {
+        state.phase = "VICTORY";
+        showOverlay("VICTORY");
+      }
+    }
+
+    updateHUD();
+  }
+
+  // =========================================================================
+  // 9. CANVAS RENDERER
+  // =========================================================================
+  function drawSprite(key, x, y, size, angle = 0) {
+    const entry = sprites[key];
+    if (entry && entry.loaded && entry.img) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (angle !== 0) ctx.rotate(angle);
+      ctx.drawImage(entry.img, -size / 2, -size / 2, size, size);
+      ctx.restore();
+      return true;
+    }
+    return false;
+  }
+
+  function render() {
+    ctx.save();
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    // Camera shake offset
+    if (state.screenShake > 0.2) {
+      const sx = (Math.random() - 0.5) * state.screenShake;
+      const sy = (Math.random() - 0.5) * state.screenShake;
+      ctx.translate(sx, sy);
+    }
+
+    // Deep space background gradient
+    const bgGrad = ctx.createRadialGradient(CX, CY, 30, CX, CY, 620);
+    bgGrad.addColorStop(0, "#151d3b");
+    bgGrad.addColorStop(0.45, "#0a0f22");
+    bgGrad.addColorStop(1, "#040711");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Twinkling starfield
+    const nowSec = performance.now() * 0.001;
+    backgroundStars.forEach((s) => {
+      const alpha = s.alpha * (0.65 + 0.35 * Math.sin(nowSec * s.twinkleSpeed + s.phase));
+      ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Subtle astrolabe crosshairs & outer compass frame
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.12)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(CX, 16);
+    ctx.lineTo(CX, HEIGHT - 16);
+    ctx.moveTo(40, CY);
+    ctx.lineTo(WIDTH - 40, CY);
+    ctx.stroke();
+
+    // Mechanical Brass Orrery Rings
+    rings.forEach((ring, idx) => {
+      ctx.save();
+      ctx.translate(CX, CY);
+      ctx.rotate(ring.rotation);
+
+      // Primary brass track
+      ctx.strokeStyle = idx % 2 === 0 ? "rgba(217, 119, 6, 0.34)" : "rgba(251, 191, 36, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner mechanical tick marks
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.25)";
+      ctx.lineWidth = 1.2;
+      for (let t = 0; t < ring.tickCount; t++) {
+        const a = (Math.PI * 2 * t) / ring.tickCount;
+        const r1 = ring.radius - 5;
+        const r2 = ring.radius + 5;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+        ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    // Coronal Sweeper Beams
+    sweepers.forEach((sw) => {
+      const x1 = CX + Math.cos(sw.angle) * (currentSector.starRadius + 4);
+      const y1 = CY + Math.sin(sw.angle) * (currentSector.starRadius + 4);
+      const x2 = CX + Math.cos(sw.angle) * sw.length;
+      const y2 = CY + Math.sin(sw.angle) * sw.length;
+
+      // Outer corona glow
+      ctx.strokeStyle = "rgba(251, 146, 60, 0.28)";
+      ctx.lineWidth = 14;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Core plasma beam
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    });
+
+    // Central Star Core Sprite
+    const coreSize = currentSector.starRadius * 2.35;
+    if (!drawSprite("star_core", CX, CY, coreSize, nowSec * 0.25)) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.beginPath();
+      ctx.arc(CX, CY, currentSector.starRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Photons
+    photons.forEach((ph) => {
+      const band = SPECTRAL_BANDS[ph.band];
+      ctx.save();
+      ctx.fillStyle = band.glow;
+      ctx.beginPath();
+      ctx.arc(ph.x, ph.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+      if (!drawSprite("photon", ph.x, ph.y, ph.size, nowSec * 1.4)) {
+        ctx.fillStyle = band.color;
+        ctx.beginPath();
+        ctx.arc(ph.x, ph.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    // Prisms
+    prisms.forEach((prism) => {
+      if (prism.pulseGlow > 0) {
+        ctx.fillStyle = `rgba(224, 242, 254, ${prism.pulseGlow})`;
+        ctx.beginPath();
+        ctx.arc(prism.x, prism.y, 30, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!drawSprite("prism", prism.x, prism.y, prism.size, prism.spin)) {
+        ctx.fillStyle = "#7dd3fc";
+        ctx.beginPath();
+        ctx.arc(prism.x, prism.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Receptors + Calibration Progress Arcs
+    receptors.forEach((rec) => {
+      const band = SPECTRAL_BANDS[rec.band];
+      const spriteKey = rec.locked ? "receptor_locked" : `receptor_${rec.band}`;
+      if (!drawSprite(spriteKey, rec.x, rec.y, rec.size, 0)) {
+        ctx.fillStyle = rec.locked ? "#4ade80" : band.color;
+        ctx.beginPath();
+        ctx.arc(rec.x, rec.y, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Calibration progress arc around receptor
+      if (!rec.locked) {
+        const pct = rec.energy / rec.maxEnergy;
+        ctx.strokeStyle = "rgba(255,255,255,0.16)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(rec.x, rec.y, 26, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (pct > 0) {
+          ctx.strokeStyle = band.color;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(rec.x, rec.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+          ctx.stroke();
+        }
+
+        // Band key tag near receptor for instant readability
+        ctx.fillStyle = band.core;
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`[${band.key}]`, rec.x, rec.y + 38);
+      }
+
+      if (rec.hitFlash > 0) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${rec.hitFlash * 2.5})`;
+        ctx.beginPath();
+        ctx.arc(rec.x, rec.y, 22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Asteroids
+    asteroids.forEach((ast) => {
+      if (!drawSprite("asteroid", ast.x, ast.y, ast.size, ast.spin)) {
+        ctx.fillStyle = "#64748b";
+        ctx.beginPath();
+        ctx.arc(ast.x, ast.y, ast.hitRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (ast.hitFlash > 0) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${ast.hitFlash * 2.5})`;
+        ctx.beginPath();
+        ctx.arc(ast.x, ast.y, ast.hitRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Interference Drones
+    drones.forEach((d) => {
+      if (!drawSprite("drone", d.x, d.y, d.size, d.spin)) {
+        ctx.fillStyle = "#ec4899";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.hitRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (d.hitFlash > 0) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${d.hitFlash * 2.5})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.hitRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Spectral Pulses
+    pulses.forEach((p) => {
+      const band = SPECTRAL_BANDS[p.band];
+      ctx.save();
+      ctx.shadowColor = band.color;
+      ctx.shadowBlur = p.band === "PRISMATIC" ? 18 : 12;
+      ctx.fillStyle = band.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.hitRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = band.core;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.hitRadius * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Probe Trail & Aim Sightline
+    if (state.phase === "PLAYING" || state.phase === "PAUSED") {
+      const activeBand = SPECTRAL_BANDS[state.activeBand];
+
+      // Subtle dashed optical sightline to reticle
+      ctx.save();
+      ctx.strokeStyle = activeBand.glow;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 7]);
+      ctx.beginPath();
+      ctx.moveTo(probe.x, probe.y);
+      ctx.lineTo(input.mouseX, input.mouseY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Afterimage trail
+      probe.trail.forEach((tr, idx) => {
+        const fade = (1 - idx / probe.trail.length) * (state.dashActive > 0 ? 0.5 : 0.16);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = activeBand.color;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 12 - idx * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // Probe Sprite (blinks during invuln)
+      const blinkSkip = state.invulnTimer > 0 && Math.floor(nowSec * 18) % 2 === 0 && state.dashActive <= 0;
+      if (!blinkSkip) {
+        // Active spectral aura around probe
+        ctx.strokeStyle = activeBand.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(probe.x, probe.y, 24, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (!drawSprite("probe", probe.x, probe.y, probe.size, probe.angle)) {
+          ctx.save();
+          ctx.translate(probe.x, probe.y);
+          ctx.rotate(probe.angle);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.beginPath();
+          ctx.moveTo(20, 0);
+          ctx.lineTo(-14, -12);
+          ctx.lineTo(-14, 12);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      if (probe.hitFlash > 0) {
+        ctx.fillStyle = `rgba(244, 63, 94, ${probe.hitFlash * 1.8})`;
+        ctx.beginPath();
+        ctx.arc(probe.x, probe.y, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Custom reticle ring at cursor
+      ctx.strokeStyle = activeBand.color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(input.mouseX, input.mouseY, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(input.mouseX, input.mouseY, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = activeBand.core;
+      ctx.fill();
+    }
+
+    // Shockwaves & Particles
+    shockwaves.forEach((sw) => {
+      const alpha = Math.max(0, sw.life / sw.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    particles.forEach((pt) => {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Floating Telemetry Popups
+    floatingTexts.forEach((ft) => {
+      const alpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = ft.color;
+      ctx.font = "bold 12px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+    });
+
+    ctx.restore();
+
+    renderSpectrograph();
+  }
+
+  function renderSpectrograph() {
+    const w = spectroCanvas.width;
+    const h = spectroCanvas.height;
+    spectroCtx.clearRect(0, 0, w, h);
+
+    // Subtle grid line
+    spectroCtx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+    spectroCtx.lineWidth = 1;
+    spectroCtx.beginPath();
+    spectroCtx.moveTo(0, h / 2);
+    spectroCtx.lineTo(w, h / 2);
+    spectroCtx.stroke();
+
+    const band = SPECTRAL_BANDS[state.activeBand];
+    spectroCtx.strokeStyle = band.color;
+    spectroCtx.lineWidth = 2;
+    spectroCtx.beginPath();
+    const amplitude = state.phase === "PLAYING" ? 11 : 4;
+    for (let x = 0; x <= w; x += 2) {
+      const norm = x / w;
+      const env = Math.sin(norm * Math.PI);
+      const y = h / 2 + Math.sin(norm * Math.PI * 2 * band.waveCycles - state.wavePhase) * amplitude * env;
+      if (x === 0) spectroCtx.moveTo(x, y);
+      else spectroCtx.lineTo(x, y);
+    }
+    spectroCtx.stroke();
+  }
+
+  // =========================================================================
+  // 10. ANIMATION LOOP & EVENT WIRING
+  // =========================================================================
+  let lastTime = performance.now();
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  function updateMouseCoords(evt) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = WIDTH / rect.width;
+    const scaleY = HEIGHT / rect.height;
+    input.mouseX = (evt.clientX - rect.left) * scaleX;
+    input.mouseY = (evt.clientY - rect.top) * scaleY;
+  }
+
+  canvas.addEventListener("mousemove", updateMouseCoords);
+  canvas.addEventListener("mousedown", (evt) => {
+    updateMouseCoords(evt);
+    if (evt.button === 0) {
+      input.mouseDown = true;
+    } else if (evt.button === 2 && state.phase === "PLAYING") {
+      cycleBand(1);
+    }
+  });
+  window.addEventListener("mouseup", (evt) => {
+    if (evt.button === 0) input.mouseDown = false;
+  });
+  canvas.addEventListener("contextmenu", (evt) => evt.preventDefault());
+  canvas.addEventListener(
+    "wheel",
+    (evt) => {
+      if (state.phase === "PLAYING") {
+        evt.preventDefault();
+        cycleBand(evt.deltaY > 0 ? 1 : -1);
+      }
+    },
+    { passive: false }
+  );
+
+  window.addEventListener("keydown", (evt) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(evt.code)) {
+      evt.preventDefault();
+    }
+    input.keys.add(evt.code);
+
+    if (evt.repeat) return;
+
+    if (evt.code === "Digit1") setActiveBand("RUBY");
+    else if (evt.code === "Digit2") setActiveBand("AMBER");
+    else if (evt.code === "Digit3") setActiveBand("CYAN");
+    else if (evt.code === "Digit4") setActiveBand("VIOLET");
+    else if (evt.code === "KeyQ") cycleBand(-1);
+    else if (evt.code === "KeyE") cycleBand(1);
+    else if (evt.code === "ShiftLeft" || evt.code === "ShiftRight") triggerDash();
+    else if (evt.code === "KeyP" || evt.code === "Escape") togglePause();
+    else if (evt.code === "KeyM") toggleMute();
+  });
+
+  window.addEventListener("keyup", (evt) => {
+    input.keys.delete(evt.code);
+  });
+
+  bandButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setActiveBand(btn.dataset.band);
+    });
+  });
+
+  function toggleMute() {
+    SoundFX.muted = !SoundFX.muted;
+    audioIcon.textContent = SoundFX.muted ? "SFX: OFF" : "SFX: ON";
+  }
+
+  btnAudio.addEventListener("click", toggleMute);
+  btnPause.addEventListener("click", togglePause);
+
+  btnPrimary.addEventListener("click", () => {
+    if (!assetsReady) return;
+    if (state.phase === "TITLE" || state.phase === "VICTORY") {
+      startNewCampaign();
+    } else if (state.phase === "PAUSED") {
+      togglePause();
+    } else if (state.phase === "SECTOR_CLEAR") {
+      loadSector(state.sectorIndex + 1);
+      state.phase = "PLAYING";
+      hideOverlay();
+    } else if (state.phase === "GAME_OVER") {
+      retryCurrentSector();
+    }
+  });
+
+  btnSecondary.addEventListener("click", () => {
+    startNewCampaign();
+  });
+
+  // Boot Sequence
+  initBackgroundStars();
+  loadSector(0);
+  showOverlay("TITLE");
+  btnPrimary.disabled = true;
+  btnPrimary.textContent = "LOADING OPTICS...";
+
+  loadAllSprites().then(() => {
+    btnPrimary.disabled = false;
+    btnPrimary.textContent = "INITIATE CALIBRATION";
+    setStatusFeed("OPTICS CALIBRATED — READY FOR LAUNCH");
+  });
+
+  requestAnimationFrame(loop);
+})();

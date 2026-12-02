@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- G1287 Spectro-Probe pointing right (+X axis) -->
+  <defs>
+    <linearGradient id="hullGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="55%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="brassTrim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="50%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#78350f"/>
+    </linearGradient>
+  </defs>
+  <!-- Thruster fins -->
+  <polygon points="10,16 28,22 22,28 8,24" fill="#475569" stroke="#d97706" stroke-width="1.5"/>
+  <polygon points="10,48 28,42 22,36 8,40" fill="#475569" stroke="#d97706" stroke-width="1.5"/>
+  <!-- Brass gyro ring -->
+  <circle cx="28" cy="32" r="15" fill="none" stroke="url(#brassTrim)" stroke-width="3"/>
+  <!-- Main fuselage -->
+  <polygon points="14,26 42,22 58,32 42,42 14,38" fill="url(#hullGrad)" stroke="#1e293b" stroke-width="1.5"/>
+  <!-- Spectroscope emitter nose -->
+  <polygon points="46,27 60,32 46,37" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.2"/>
+  <!-- Cockpit / optic lens -->
+  <circle cx="34" cy="32" r="6" fill="#0f172a" stroke="#fbbf24" stroke-width="2"/>
+  <circle cx="35.5" cy="30.5" r="2.2" fill="#7dd3fc"/>
+  <!-- Rear exhaust nozzle -->
+  <rect x="8" y="27" width="7" height="10" rx="2" fill="#1e293b" stroke="#d97706" stroke-width="1.5"/>
+</svg>

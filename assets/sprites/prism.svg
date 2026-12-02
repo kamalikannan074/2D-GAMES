@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="prismGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.95"/>
+      <stop offset="50%" stop-color="#7dd3fc" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="25" fill="none" stroke="#d4af37" stroke-width="2" stroke-dasharray="4 4"/>
+  <polygon points="32,9 54,48 10,48" fill="url(#prismGlass)" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>
+  <polygon points="32,17 44,43 20,43" fill="none" stroke="#fef08a" stroke-width="1.2" opacity="0.8"/>
+</svg>
