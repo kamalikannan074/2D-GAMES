@@ -318,6 +318,8 @@
     tideTimer: 0,
     tideDuration: 5.5,
     tideReversing: false,
+    tideCycleCount: 1,
+    tideTransitionFlash: 0,
     currentTideFactor: 1,
     timeRemaining: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
@@ -485,7 +487,8 @@
       speed: r.speed,
       baseSpeed: r.speed,
       tickCount: r.tickCount,
-      rotation: Math.random() * Math.PI * 2
+      rotation: Math.random() * Math.PI * 2,
+      flowAngle: Math.random() * Math.PI * 2
     }));
 
     const tide = currentSector.tide;
@@ -493,6 +496,8 @@
     state.tideDuration = tide && tide.enabled ? tide.ebbDuration : 0;
     state.tideTimer = tide && tide.enabled ? tide.ebbDuration : 0;
     state.tideReversing = false;
+    state.tideCycleCount = 1;
+    state.tideTransitionFlash = 0;
     state.currentTideFactor = tide && tide.enabled ? tide.ringMultiplierEbb : 1;
     state.timeRemaining = typeof currentSector.timeLimit === "number" ? currentSector.timeLimit : null;
     rings.forEach((ring) => {
@@ -1453,28 +1458,40 @@
       }
     }
 
-    // Ebb & Flood Tide Interval cycling (Level 2 retrograde reversal currents)
+    // Ebb & Flood Tide Interval cycling (Level 2 predictable periodic direction reversal)
+    if (state.tideTransitionFlash > 0) {
+      state.tideTransitionFlash = Math.max(0, state.tideTransitionFlash - dt * 1.25);
+    }
     const tide = currentSector.tide;
     if (tide && tide.enabled) {
       state.tideTimer -= dt;
-      if (state.tideTimer <= 0) {
+      while (state.tideTimer <= 0) {
         state.tidePhase = state.tidePhase === "EBB" ? "FLOOD" : "EBB";
+        if (state.tidePhase === "EBB") state.tideCycleCount += 1;
         state.tideDuration = state.tidePhase === "EBB" ? tide.ebbDuration : tide.floodDuration;
-        state.tideTimer = state.tideDuration;
+        state.tideTimer += state.tideDuration;
+        state.tideTransitionFlash = 1.0;
+
+        const isFlood = state.tidePhase === "FLOOD";
+        const waveColor = isFlood ? "#fb923c" : "#38bdf8";
+        const dirDesc = isFlood
+          ? "FLOOD TIDE — ORBITAL DIRECTION REVERSED"
+          : "EBB TIDE — CONFIGURED ORBITAL DIRECTION";
+
         SoundFX.tideShift(state.tidePhase);
-        const dirDesc =
-          state.tidePhase === "EBB" ? "EBB TIDE — RETROGRADE CURRENT" : "FLOOD TIDE — CURRENT REVERSAL";
+        spawnShockwave(CX, CY, waveColor, 305);
         setStatusFeed(dirDesc);
-        addFloatingText(CX, CY - 92, dirDesc, state.tidePhase === "EBB" ? "#38bdf8" : "#fb923c");
+        addFloatingText(CX, CY - 92, dirDesc, waveColor);
       }
       state.tideReversing = state.tideTimer <= tide.warningWindow;
       const targetFactor = state.tidePhase === "EBB" ? tide.ringMultiplierEbb : tide.ringMultiplierFlood;
-      state.currentTideFactor += (targetFactor - state.currentTideFactor) * Math.min(1, dt * 4.2);
+      state.currentTideFactor += (targetFactor - state.currentTideFactor) * Math.min(1, dt * 6.0);
       rings.forEach((ring) => {
         ring.speed = ring.baseSpeed * state.currentTideFactor;
       });
     } else {
       state.tideReversing = false;
+      state.tideTransitionFlash = 0;
       state.currentTideFactor = 1;
     }
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
@@ -1574,6 +1591,7 @@
     // 2. Update Concentric Rings & Orbital Entities (via Reusable ElementalLockSystem)
     rings.forEach((ring) => {
       ring.rotation += ring.speed * dt;
+      ring.flowAngle += ring.speed * 1.45 * dt;
     });
 
     ElementalLockSystem.updateLocks(dt);
@@ -2552,16 +2570,35 @@
     if (!tide || !tide.enabled || state.phase !== "PLAYING") return;
 
     const isEbb = state.tidePhase === "EBB";
-    const flowColor = isEbb ? "rgba(56, 189, 248, 0.36)" : "rgba(251, 146, 60, 0.38)";
+    const flash = state.tideTransitionFlash;
+    const flowAlpha = Math.min(0.85, 0.34 + flash * 0.42);
+    const flowColor = isEbb
+      ? `rgba(56, 189, 248, ${flowAlpha.toFixed(2)})`
+      : `rgba(251, 146, 60, ${flowAlpha.toFixed(2)})`;
     const chevronColor = isEbb ? "#7dd3fc" : "#fdba74";
-    const dir = state.currentTideFactor >= 0 ? 1 : -1;
 
     ctx.save();
+
+    // Expanding/contracting tide-shift ripple animation during phase transitions
+    if (flash > 0.01) {
+      const rippleProgress = 1 - flash;
+      const rippleR = isEbb ? 290 - rippleProgress * 220 : 70 + rippleProgress * 220;
+      ctx.strokeStyle = isEbb
+        ? `rgba(56, 189, 248, ${(flash * 0.72).toFixed(2)})`
+        : `rgba(251, 146, 60, ${(flash * 0.72).toFixed(2)})`;
+      ctx.lineWidth = 4 * flash;
+      ctx.beginPath();
+      ctx.arc(CX, CY, rippleR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     rings.forEach((ring, idx) => {
-      const flowR = ring.radius + (idx % 2 === 0 ? 14 : -14);
-      const rot = nowSec * ring.speed * 1.45;
+      const flowR = ring.radius + (idx % 2 === 0 ? 15 : -15);
+      const ringDir = ring.speed >= 0 ? 1 : -1;
+      const rot = ring.flowAngle;
+
       ctx.strokeStyle = flowColor;
-      ctx.lineWidth = state.tideReversing ? 2.6 : 1.8;
+      ctx.lineWidth = state.tideReversing || flash > 0.1 ? 2.6 : 1.8;
       ctx.setLineDash([14, 18]);
       ctx.lineDashOffset = -rot * 42;
       ctx.beginPath();
@@ -2569,23 +2606,33 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Directional flow chevrons around each orbit
-      const glyphCount = 4;
+      // Directional flow arrows anchored to each planetary ring's live direction (reversing on FLOOD)
+      const glyphCount = 4 + idx;
       for (let g = 0; g < glyphCount; g++) {
         const a = rot + (g * Math.PI * 2) / glyphCount;
         const gx = CX + Math.cos(a) * flowR;
         const gy = CY + Math.sin(a) * flowR;
-        const tangent = a + (dir >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        const tangent = a + (ringDir >= 0 ? Math.PI / 2 : -Math.PI / 2);
+
         ctx.save();
         ctx.translate(gx, gy);
         ctx.rotate(tangent);
-        ctx.strokeStyle = chevronColor;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = flash > 0.2 ? "#ffffff" : chevronColor;
+        ctx.fillStyle = chevronColor;
+        ctx.lineWidth = 1.8;
+
+        // Arrow shaft + crisp arrowhead pointing along actual planetary travel direction
         ctx.beginPath();
-        ctx.moveTo(-4, -3.5);
-        ctx.lineTo(2, 0);
-        ctx.lineTo(-4, 3.5);
+        ctx.moveTo(-7, 0);
+        ctx.lineTo(3, 0);
         ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.lineTo(-1, -4);
+        ctx.lineTo(-1, 4);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
     });
@@ -2596,54 +2643,86 @@
     const tide = currentSector.tide;
     if (!tide || !tide.enabled || state.phase !== "PLAYING") return;
 
-    const boxW = 290;
-    const boxH = 92;
+    const boxW = 304;
+    const boxH = 104;
     const boxX = WIDTH - boxW - 16;
     const boxY = 14;
     const isEbb = state.tidePhase === "EBB";
     const accent = isEbb ? "#38bdf8" : "#fb923c";
+    const flash = state.tideTransitionFlash;
     const pulseWarn = state.tideReversing ? 0.55 + 0.45 * Math.sin(nowSec * 14) : 0;
 
     ctx.save();
-    ctx.fillStyle = "rgba(6, 9, 19, 0.84)";
-    ctx.strokeStyle = state.tideReversing
+    ctx.fillStyle = flash > 0.15
+      ? isEbb
+        ? `rgba(8, 30, 52, ${(0.86 + flash * 0.1).toFixed(2)})`
+        : `rgba(48, 22, 10, ${(0.86 + flash * 0.1).toFixed(2)})`
+      : "rgba(6, 9, 19, 0.86)";
+    ctx.strokeStyle = flash > 0.1
+      ? accent
+      : state.tideReversing
       ? `rgba(251, 191, 36, ${(0.55 + pulseWarn * 0.45).toFixed(2)})`
-      : "rgba(217, 119, 6, 0.55)";
-    ctx.lineWidth = state.tideReversing ? 2 : 1.5;
+      : "rgba(217, 119, 6, 0.58)";
+    ctx.lineWidth = state.tideReversing || flash > 0.1 ? 2.2 : 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 8);
     ctx.fill();
     ctx.stroke();
 
+    // Header: Cycle & Tide Cycle Timer countdown
     ctx.fillStyle = "#fde68a";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText(`TIDAL CURRENTS // LVL ${currentSector.id} (${currentSector.difficulty.toUpperCase()})`, boxX + 10, boxY + 16);
+    ctx.fillText(`TIDE CYCLE #${state.tideCycleCount} // ${tide.ebbDuration.toFixed(1)}s INTERVAL`, boxX + 10, boxY + 16);
 
     ctx.textAlign = "right";
-    ctx.fillStyle = state.tideReversing ? "#fbbf24" : "#94a3b8";
+    ctx.fillStyle = state.tideReversing ? "#fbbf24" : "#cbd5e1";
     ctx.fillText(
-      state.tideReversing ? `⚠ REVERSAL IN ${state.tideTimer.toFixed(1)}s` : `SHIFT IN ${state.tideTimer.toFixed(1)}s`,
+      state.tideReversing
+        ? `⚠ SHIFT IN ${state.tideTimer.toFixed(1)}s`
+        : `TIDE TIMER: ${state.tideTimer.toFixed(1)}s`,
       boxX + boxW - 10,
       boxY + 16
     );
 
-    ctx.textAlign = "left";
+    // Clear Status Pill (EBB vs FLOOD) + Movement Label
+    const badgeW = 86;
+    const badgeH = 18;
+    ctx.fillStyle = isEbb ? "rgba(56, 189, 248, 0.2)" : "rgba(251, 146, 60, 0.22)";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(boxX + 10, boxY + 25, badgeW, badgeH, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
     ctx.fillStyle = accent;
-    ctx.font = "bold 11px Consolas, monospace";
+    ctx.font = "bold 10px Consolas, monospace";
+    ctx.fillText(isEbb ? "◀ EBB TIDE" : "FLOOD TIDE ▶", boxX + 10 + badgeW / 2, boxY + 38);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = flash > 0.15 ? "#ffffff" : "#f8fafc";
+    ctx.font = "bold 10px Consolas, monospace";
     ctx.fillText(
-      isEbb ? "EBB TIDE ↺ RETROGRADE ARMS" : "FLOOD TIDE ↻ CURRENT REVERSAL",
-      boxX + 10,
-      boxY + 37
+      flash > 0.15
+        ? isEbb
+          ? "RESTORING CONFIGURED ORBIT"
+          : "REVERSING PLANETARY ARMS!"
+        : isEbb
+        ? "ORBITS: CONFIGURED DIR"
+        : "ORBITS: REVERSED DIR",
+      boxX + badgeW + 18,
+      boxY + 38
     );
 
-    // Tide interval progress bar
+    // Tide cycle progress bar with EBB / FLOOD labels
     const barX = boxX + 10;
-    const barY = boxY + 47;
+    const barY = boxY + 54;
     const barW = boxW - 20;
     const barH = 8;
     const pct = state.tideDuration > 0 ? Math.max(0, Math.min(1, 1 - state.tideTimer / state.tideDuration)) : 0;
-    ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+    ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
     ctx.fillRect(barX, barY, barW, barH);
     ctx.fillStyle = state.tideReversing ? "#facc15" : accent;
     ctx.fillRect(barX, barY, barW * pct, barH);
@@ -2651,12 +2730,20 @@
     ctx.lineWidth = 1;
     ctx.strokeRect(barX, barY, barW, barH);
 
-    // Sub-status: drift torque + countdown pressure
+    // Direction arrows + level timer footer
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "10px Consolas, monospace";
-    const driftLabel = isEbb ? "ARM DRIFT: ↺ CCW" : "ARM DRIFT: ↻ CW";
-    const timeStr = state.timeRemaining !== null ? `WINDOW: ${formatTimer(state.timeRemaining)}` : "";
-    ctx.fillText(`${driftLabel}   |   ${timeStr}`, boxX + 10, boxY + 75);
+    const driftStr = isEbb ? "CURRENT: ↺ EBB DRIFT" : "CURRENT: ↻ FLOOD DRIFT";
+    const winStr = state.timeRemaining !== null ? `TIME: ${formatTimer(state.timeRemaining)}` : "";
+    ctx.fillText(`${driftStr}  |  ${winStr}`, boxX + 10, boxY + 80);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "9px Consolas, monospace";
+    ctx.fillText(
+      `NEXT: ${isEbb ? "FLOOD (REVERSE)" : "EBB (CONFIGURED)"}   FACTOR: ${state.currentTideFactor >= 0 ? "+" : ""}${state.currentTideFactor.toFixed(2)}x`,
+      boxX + 10,
+      boxY + 95
+    );
 
     ctx.restore();
   }
@@ -3440,6 +3527,19 @@
   if (typeof ResizeObserver !== "undefined" && stageFrame) {
     new ResizeObserver(fitStageCanvas).observe(stageFrame);
   }
+
+  // Read-only telemetry accessor for automated verification
+  window.getOrreryTelemetry = () => ({
+    sectorId: currentSector.id,
+    phase: state.phase,
+    tidePhase: state.tidePhase,
+    tideTimer: Number(state.tideTimer.toFixed(2)),
+    tideCycleCount: state.tideCycleCount,
+    currentTideFactor: Number(state.currentTideFactor.toFixed(3)),
+    ringSpeeds: rings.map((r) => Number(r.speed.toFixed(3))),
+    ringBaseSpeeds: rings.map((r) => Number(r.baseSpeed.toFixed(3))),
+    receptorAngles: receptors.map((r) => Number(r.angle.toFixed(4)))
+  });
 
   // Boot Sequence
   initBackgroundStars();

@@ -121,12 +121,12 @@
         floodDuration: 5.5,
         warningWindow: 1.5,
         driftTorque: 0.36,
-        ringMultiplierEbb: -1.15,
-        ringMultiplierFlood: 1.25
+        ringMultiplierEbb: 1.0,
+        ringMultiplierFlood: -1.0
       },
       kicker: "LEVEL 2 / 5 — MEDIUM // RETROGRADE ARMS & EBB/FLOOD TIDES",
       briefing:
-        "Epicycle planetary arms rotate in retrograde motion while Ebb and Flood tide intervals reverse direction every 5.5s. Counter the tide current and lock all 4 elements before time expires!",
+        "Planetary arms follow their configured orbital direction during EBB TIDE and reverse direction during FLOOD TIDE every 5.5s. Counter the tide current and seal all 4 Elemental Locks before time expires!",
       starRadius: 40,
       rings: [
         { radius: 118, speed: -0.32, tickCount: 24 },
