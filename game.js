@@ -227,6 +227,23 @@
       return distX * distX + distY * distY <= r * r;
     },
 
+    rayCircleDistance(ox, oy, angle, cx, cy, r, maxDist = 600) {
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const fx = ox - cx;
+      const fy = oy - cy;
+      const b = 2 * (fx * dx + fy * dy);
+      const c = fx * fx + fy * fy - r * r;
+      const disc = b * b - 4 * c;
+      if (disc < 0) return null;
+      const sqrtDisc = Math.sqrt(disc);
+      const t1 = (-b - sqrtDisc) / 2;
+      const t2 = (-b + sqrtDisc) / 2;
+      if (t1 >= 0 && t1 <= maxDist) return t1;
+      if (t2 >= 0 && t2 <= maxDist) return t2;
+      return null;
+    },
+
     clampToPlayfield(entity, margin) {
       let clamped = false;
       if (entity.x < margin) {
@@ -277,6 +294,15 @@
     wavePhase: 0,
     shotsFired: 0,
     shotsMatched: 0,
+    completedLocks: 0,
+    totalLocks: 0,
+    completedLockIds: [],
+    completedByElement: { HYDROGEN: 0, HELIUM: 0, OXYGEN: 0, CARBON: 0 },
+    campaignCompletedLocks: 0,
+    incorrectAttempts: 0,
+    lockWarningTimer: 0,
+    lastWarningMessage: "",
+    beamHitTarget: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -444,28 +470,12 @@
       rotation: Math.random() * Math.PI * 2
     }));
 
-    receptors = currentSector.receptors.map((rec, idx) => {
-      const ring = rings[rec.ringIndex];
-      const tolDeg = rec.toleranceDeg || 5.0;
-      const startAng = rec.targetAngle !== undefined ? rec.targetAngle : rec.angle;
-      return {
-        id: idx,
-        ringIndex: rec.ringIndex,
-        angle: startAng,
-        targetAngle: normalizeAngle(startAng),
-        toleranceDeg: tolDeg,
-        toleranceRad: (tolDeg * Math.PI) / 180,
-        band: rec.band,
-        energy: 0,
-        maxEnergy: rec.maxEnergy,
-        locked: false,
-        size: 46,
-        hitRadius: 21,
-        hitFlash: 0,
-        x: CX + Math.cos(startAng) * ring.radius,
-        y: CY + Math.sin(startAng) * ring.radius
-      };
-    });
+    state.incorrectAttempts = 0;
+    state.lockWarningTimer = 0;
+    state.lastWarningMessage = "";
+    state.beamHitTarget = null;
+    receptors = ElementalLockSystem.createSectorLocks(currentSector, rings);
+    ElementalLockSystem.syncState();
 
     prisms = currentSector.prisms.map((p, idx) => {
       const ring = rings[p.ringIndex];
@@ -925,65 +935,262 @@
     setStatusFeed("PHASE-DASH ENGAGED");
   }
 
+  // =========================================================================
+  // 5B. REUSABLE ELEMENTAL LOCK SYSTEM (Shared across all 5 levels)
+  // =========================================================================
+  const ElementalLockSystem = {
+    createSectorLocks(sectorConfig, sectorRings) {
+      return sectorConfig.receptors.map((rec, idx) => {
+        const ring = sectorRings[rec.ringIndex];
+        const tolDeg = rec.toleranceDeg || 5.0;
+        const startAng = rec.targetAngle !== undefined ? rec.targetAngle : rec.angle;
+        return {
+          id: idx,
+          sectorId: sectorConfig.id,
+          ringIndex: rec.ringIndex,
+          angle: startAng,
+          targetAngle: normalizeAngle(startAng),
+          toleranceDeg: tolDeg,
+          toleranceRad: (tolDeg * Math.PI) / 180,
+          band: rec.band,
+          energy: 0,
+          maxEnergy: rec.maxEnergy,
+          locked: false,
+          size: 46,
+          hitRadius: 21,
+          hitFlash: 0,
+          activationGlow: 0,
+          lockBurstTimer: 0,
+          warningFlash: 0,
+          x: CX + Math.cos(startAng) * ring.radius,
+          y: CY + Math.sin(startAng) * ring.radius
+        };
+      });
+    },
+
+    syncState() {
+      const completed = receptors.filter((r) => r.locked);
+      state.completedLocks = completed.length;
+      state.totalLocks = receptors.length;
+      state.completedLockIds = completed.map((r) => r.id);
+      state.completedByElement = { HYDROGEN: 0, HELIUM: 0, OXYGEN: 0, CARBON: 0 };
+      completed.forEach((r) => {
+        if (state.completedByElement[r.band] !== undefined) {
+          state.completedByElement[r.band] += 1;
+        }
+      });
+    },
+
+    evaluateAlignment(armAngle, locks) {
+      let bestLock = null;
+      let bestAbsDiff = Infinity;
+      let bestSignedDiff = 0;
+
+      locks.forEach((lock) => {
+        if (lock.locked) return;
+        const diff = shortestAngleDiff(armAngle, lock.targetAngle);
+        const absDiff = Math.abs(diff);
+        if (absDiff < bestAbsDiff) {
+          bestAbsDiff = absDiff;
+          bestSignedDiff = diff;
+          bestLock = lock;
+        }
+      });
+
+      return {
+        nearestLock: bestLock,
+        nearestDiff: bestSignedDiff,
+        alignedLock: bestLock && bestAbsDiff <= bestLock.toleranceRad ? bestLock : null
+      };
+    },
+
+    updateBeamCollision(armAngle) {
+      const startDist = currentSector.starRadius + 14;
+      const ox = CX + Math.cos(armAngle) * startDist;
+      const oy = CY + Math.sin(armAngle) * startDist;
+      const maxBeamLen = spectroscope.armLength - startDist;
+
+      let bestHit = null;
+      let bestDist = maxBeamLen;
+
+      const checkGroup = (items, type) => {
+        items.forEach((item) => {
+          const d = Collision.rayCircleDistance(ox, oy, armAngle, item.x, item.y, item.hitRadius, maxBeamLen);
+          if (d !== null && d < bestDist) {
+            bestDist = d;
+            bestHit = {
+              type,
+              entity: item,
+              dist: startDist + d,
+              x: ox + Math.cos(armAngle) * d,
+              y: oy + Math.sin(armAngle) * d
+            };
+          }
+        });
+      };
+
+      checkGroup(receptors, "LOCK");
+      checkGroup(prisms, "PRISM");
+      checkGroup(asteroids, "ASTEROID");
+      checkGroup(drones, "DRONE");
+
+      state.beamHitTarget = bestHit;
+    },
+
+    updateLocks(dt) {
+      receptors.forEach((rec) => {
+        const ring = rings[rec.ringIndex];
+        rec.angle += ring.speed * dt;
+        rec.targetAngle = normalizeAngle(rec.angle);
+        rec.x = CX + Math.cos(rec.angle) * ring.radius;
+        rec.y = CY + Math.sin(rec.angle) * ring.radius;
+        if (rec.hitFlash > 0) rec.hitFlash = Math.max(0, rec.hitFlash - dt);
+        if (rec.activationGlow > 0) rec.activationGlow = Math.max(0, rec.activationGlow - dt * 0.9);
+        if (rec.lockBurstTimer > 0) rec.lockBurstTimer = Math.max(0, rec.lockBurstTimer - dt);
+        if (rec.warningFlash > 0) rec.warningFlash = Math.max(0, rec.warningFlash - dt);
+      });
+
+      const evalRes = this.evaluateAlignment(spectroscope.angle, receptors);
+      spectroscope.nearestReceptor = evalRes.nearestLock;
+      spectroscope.nearestDiff = evalRes.nearestDiff;
+      spectroscope.alignedReceptor = evalRes.alignedLock;
+
+      this.updateBeamCollision(spectroscope.angle);
+      this.syncState();
+    },
+
+    triggerWarning(lock, feedMessage, popupX, popupY, popupText, popupColor = "#fca5a5") {
+      state.incorrectAttempts += 1;
+      state.lockWarningTimer = 0.58;
+      state.lastWarningMessage = feedMessage;
+      state.combo = Math.max(1.0, state.combo - 0.25);
+      state.screenShake = Math.max(state.screenShake, 4.5);
+
+      if (lock) {
+        lock.warningFlash = 0.58;
+      }
+
+      SoundFX.mismatch();
+      spawnBurst(popupX, popupY, "#ef4444", 10, 145);
+      addFloatingText(popupX, popupY - 22, popupText, popupColor);
+      setStatusFeed(feedMessage);
+    },
+
+    attemptActivation(lock, bandId, power, isConfirmAction = false) {
+      if (!lock) {
+        const near = spectroscope.nearestReceptor;
+        const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
+        const tolDeg = near ? near.toleranceDeg.toFixed(1) : "5.0";
+        const tipX = CX + Math.cos(spectroscope.angle) * (probe.radius + 26);
+        const tipY = CY + Math.sin(spectroscope.angle) * (probe.radius + 26);
+        this.triggerWarning(
+          near,
+          `REJECTED: Δ${errDeg}° EXCEEDS ±${tolDeg}° TARGET TOLERANCE`,
+          tipX,
+          tipY,
+          `OUTSIDE TOLERANCE Δ${errDeg}° > ±${tolDeg}°`
+        );
+        return false;
+      }
+
+      if (lock.locked) {
+        spawnBurst(lock.x, lock.y, "#fde047", 6, 95);
+        return true;
+      }
+
+      // 1. Verify defined target alignment tolerance strictly
+      const armDiff = Math.abs(shortestAngleDiff(spectroscope.angle, lock.targetAngle));
+      if (armDiff > lock.toleranceRad) {
+        const errDeg = ((armDiff * 180) / Math.PI).toFixed(1);
+        this.triggerWarning(
+          lock,
+          `REJECTED: ARM Δ${errDeg}° OUTSIDE ±${lock.toleranceDeg.toFixed(1)}° TOLERANCE`,
+          lock.x,
+          lock.y,
+          `OFF TARGET Δ${errDeg}° > ±${lock.toleranceDeg.toFixed(1)}°`
+        );
+        return false;
+      }
+
+      // 2. Verify matching Elemental absorption line
+      const needed = SPECTRAL_BANDS[lock.band];
+      if (bandId !== lock.band && bandId !== "PRISMATIC") {
+        this.triggerWarning(
+          lock,
+          `WRONG ELEMENT MATCH — SWITCH TO [${needed.key}] ${needed.name}`,
+          lock.x,
+          lock.y,
+          `WRONG ELEMENT: NEED ${needed.name} [${needed.key}]`,
+          needed.color
+        );
+        return false;
+      }
+
+      // 3. Valid Activation!
+      state.shotsMatched += 1;
+      state.lockWarningTimer = 0;
+      lock.energy = Math.min(lock.maxEnergy, lock.energy + power);
+      lock.hitFlash = 0.28;
+      lock.activationGlow = 1.0;
+      state.combo = Math.min(5.0, state.combo + (isConfirmAction ? 0.35 : 0.25));
+      state.comboTimer = 5.5;
+
+      if (isConfirmAction) {
+        spectroscope.confirmFlash = 0.42;
+      }
+
+      const gain = Math.round((isConfirmAction ? 250 : 120 * power) * state.combo);
+      state.score += gain;
+      spawnShockwave(lock.x, lock.y, needed.color, 64);
+      spawnBurst(lock.x, lock.y, needed.color, 15, 175);
+
+      if (lock.energy >= lock.maxEnergy) {
+        lock.locked = true;
+        lock.lockBurstTimer = 1.15;
+        state.campaignCompletedLocks += 1;
+        state.score += Math.round(350 * state.combo);
+        this.syncState();
+        SoundFX.lockReceptor();
+        spawnShockwave(lock.x, lock.y, "#fde047", 92);
+        spawnShockwave(lock.x, lock.y, needed.color, 68);
+        spawnBurst(lock.x, lock.y, "#fde047", 24, 230);
+        addFloatingText(lock.x, lock.y - 28, `${needed.name} LOCK ACTIVATED!`, "#fef08a");
+        setStatusFeed(`ELEMENTAL LOCK SEALED (${state.completedLocks}/${state.totalLocks})`);
+      } else {
+        this.syncState();
+        SoundFX.match(lock.band);
+        addFloatingText(lock.x, lock.y - 24, `+${gain} ${needed.symbol} CHARGE`, needed.core);
+        setStatusFeed(`${needed.name} RESONANCE — ${lock.energy}/${lock.maxEnergy}`);
+      }
+      return true;
+    }
+  };
+
   function confirmAlignment() {
     if (state.phase !== "PLAYING") return;
 
     const rec = spectroscope.alignedReceptor;
     if (!rec) {
-      SoundFX.mismatch();
-      state.combo = Math.max(1.0, state.combo - 0.2);
-      const near = spectroscope.nearestReceptor;
-      const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
-      const tolDeg = near ? near.toleranceDeg.toFixed(1) : "5.0";
-      const tipX = CX + Math.cos(spectroscope.angle) * (probe.radius + 26);
-      const tipY = CY + Math.sin(spectroscope.angle) * (probe.radius + 26);
-      addFloatingText(tipX, tipY - 12, `OUTSIDE TOLERANCE Δ${errDeg}° > ±${tolDeg}°`, "#fca5a5");
-      setStatusFeed(`REJECTED: Δ${errDeg}° EXCEEDS ±${tolDeg}° TARGET TOLERANCE`);
+      ElementalLockSystem.attemptActivation(null, state.activeBand, 0, true);
       return;
     }
 
-    const needed = SPECTRAL_BANDS[rec.band];
-    if (state.activeBand !== rec.band) {
-      SoundFX.mismatch();
-      state.combo = Math.max(1.0, state.combo - 0.25);
-      addFloatingText(rec.x, rec.y - 24, `WRONG ELEMENT — NEED ${needed.name} [${needed.key}]`, needed.color);
-      setStatusFeed(`WRONG ELEMENT MATCH — SWITCH TO [${needed.key}] ${needed.name}`);
+    if (state.activeBand === rec.band && state.spectralCharge < 10) {
+      ElementalLockSystem.triggerWarning(
+        rec,
+        "LOW SPECTRO-CHARGE — HARVEST PHOTONS",
+        probe.x,
+        probe.y,
+        "LOW CHARGE"
+      );
       return;
     }
 
-    if (state.spectralCharge < 10) {
-      SoundFX.mismatch();
-      setStatusFeed("LOW SPECTRO-CHARGE — HARVEST PHOTONS");
-      return;
+    if (state.activeBand === rec.band) {
+      state.spectralCharge = Math.max(0, state.spectralCharge - 10);
+      state.shotsFired += 1;
     }
-
-    state.spectralCharge = Math.max(0, state.spectralCharge - 10);
-    state.shotsFired += 1;
-    state.shotsMatched += 1;
-    spectroscope.confirmFlash = 0.36;
-
-    rec.energy = Math.min(rec.maxEnergy, rec.energy + 3);
-    rec.hitFlash = 0.3;
-    state.combo = Math.min(5.0, state.combo + 0.35);
-    state.comboTimer = 5.5;
-
-    const gain = Math.round(250 * state.combo);
-    state.score += gain;
-    spawnShockwave(rec.x, rec.y, needed.color, 64);
-    spawnBurst(rec.x, rec.y, needed.color, 16, 180);
-
-    if (rec.energy >= rec.maxEnergy) {
-      rec.locked = true;
-      state.score += Math.round(350 * state.combo);
-      SoundFX.lockReceptor();
-      spawnShockwave(rec.x, rec.y, "#4ade80", 84);
-      addFloatingText(rec.x, rec.y - 28, "ALIGNMENT CONFIRMED — LOCKED!", "#4ade80");
-      setStatusFeed(`ELEMENTAL LOCK SEALED (${receptors.filter((r) => r.locked).length}/${receptors.length})`);
-    } else {
-      SoundFX.match(rec.band);
-      addFloatingText(rec.x, rec.y - 24, `+${gain} CONFIRMED`, needed.core);
-      setStatusFeed(`ALIGNMENT CONFIRMED — ${rec.energy}/${rec.maxEnergy} CHARGE`);
-    }
+    ElementalLockSystem.attemptActivation(rec, state.activeBand, 3, true);
   }
 
   function firePulse() {
@@ -1130,6 +1337,7 @@
     if (state.dashActive > 0) state.dashActive = Math.max(0, state.dashActive - dt);
     if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
     if (state.fireCooldown > 0) state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+    if (state.lockWarningTimer > 0) state.lockWarningTimer = Math.max(0, state.lockWarningTimer - dt);
     if (probe.hitFlash > 0) probe.hitFlash = Math.max(0, probe.hitFlash - dt);
 
     if (state.combo > 1.0) {
@@ -1215,38 +1423,12 @@
       firePulse();
     }
 
-    // 2. Update Concentric Rings & Orbital Entities
+    // 2. Update Concentric Rings & Orbital Entities (via Reusable ElementalLockSystem)
     rings.forEach((ring) => {
       ring.rotation += ring.speed * dt;
     });
 
-    receptors.forEach((rec) => {
-      const ring = rings[rec.ringIndex];
-      rec.angle += ring.speed * dt;
-      rec.targetAngle = normalizeAngle(rec.angle);
-      rec.x = CX + Math.cos(rec.angle) * ring.radius;
-      rec.y = CY + Math.sin(rec.angle) * ring.radius;
-      if (rec.hitFlash > 0) rec.hitFlash = Math.max(0, rec.hitFlash - dt);
-    });
-
-    // Strict Target-Angle Detection against each Receptor's defined tolerance
-    let bestRec = null;
-    let bestAbsDiff = Infinity;
-    let bestSignedDiff = 0;
-    receptors.forEach((rec) => {
-      if (rec.locked) return;
-      const diff = shortestAngleDiff(spectroscope.angle, rec.targetAngle);
-      const absDiff = Math.abs(diff);
-      if (absDiff < bestAbsDiff) {
-        bestAbsDiff = absDiff;
-        bestSignedDiff = diff;
-        bestRec = rec;
-      }
-    });
-    spectroscope.nearestReceptor = bestRec;
-    spectroscope.nearestDiff = bestSignedDiff;
-    spectroscope.alignedReceptor =
-      bestRec && bestAbsDiff <= bestRec.toleranceRad ? bestRec : null;
+    ElementalLockSystem.updateLocks(dt);
 
     prisms.forEach((prism) => {
       const ring = rings[prism.ringIndex];
@@ -1422,54 +1604,12 @@
         }
       }
 
-      // Pulse vs Receptors (Strict Target-Alignment Tolerance + Element Match)
+      // Pulse vs Receptors (Delegated to Reusable ElementalLockSystem)
       for (let j = 0; j < receptors.length; j++) {
         const rec = receptors[j];
         if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, rec.x, rec.y, rec.hitRadius)) {
           consumed = true;
-          const armDiff = Math.abs(shortestAngleDiff(spectroscope.angle, rec.targetAngle));
-          const withinTolerance = armDiff <= rec.toleranceRad;
-
-          if (rec.locked) {
-            spawnBurst(p.x, p.y, "#fde047", 6, 90);
-          } else if (!withinTolerance) {
-            state.combo = Math.max(1.0, state.combo - 0.15);
-            SoundFX.mismatch();
-            spawnBurst(p.x, p.y, "#94a3b8", 7, 100);
-            const errDeg = ((armDiff * 180) / Math.PI).toFixed(1);
-            addFloatingText(rec.x, rec.y - 20, `OFF TARGET Δ${errDeg}° > ±${rec.toleranceDeg.toFixed(1)}°`, "#fca5a5");
-            setStatusFeed(`REJECTED: ARM Δ${errDeg}° OUTSIDE ±${rec.toleranceDeg.toFixed(1)}° TOLERANCE`);
-          } else if (p.band === rec.band || p.band === "PRISMATIC") {
-            state.shotsMatched += 1;
-            rec.energy = Math.min(rec.maxEnergy, rec.energy + p.power);
-            rec.hitFlash = 0.22;
-            state.combo = Math.min(5.0, state.combo + 0.25);
-            state.comboTimer = 5.0;
-
-            const gain = Math.round(120 * p.power * state.combo);
-            state.score += gain;
-
-            if (rec.energy >= rec.maxEnergy) {
-              rec.locked = true;
-              state.score += Math.round(350 * state.combo);
-              SoundFX.lockReceptor();
-              spawnShockwave(rec.x, rec.y, "#fde047", 78);
-              spawnBurst(rec.x, rec.y, "#fde047", 20, 210);
-              addFloatingText(rec.x, rec.y - 26, `${SPECTRAL_BANDS[rec.band].name} LOCKED!`, "#fef08a");
-              setStatusFeed(`ELEMENTAL LOCK SEALED (${receptors.filter((r) => r.locked).length}/${receptors.length})`);
-            } else {
-              SoundFX.match(rec.band);
-              spawnBurst(rec.x, rec.y, SPECTRAL_BANDS[rec.band].color, 10, 140);
-              addFloatingText(rec.x, rec.y - 20, `+${gain} MATCH`, SPECTRAL_BANDS[rec.band].core);
-            }
-          } else {
-            state.combo = Math.max(1.0, state.combo - 0.3);
-            SoundFX.mismatch();
-            spawnBurst(p.x, p.y, "#94a3b8", 7, 100);
-            const needed = SPECTRAL_BANDS[rec.band];
-            addFloatingText(rec.x, rec.y - 20, `WRONG ELEMENT: NEED ${needed.name} [${needed.key}]`, needed.color);
-            setStatusFeed(`INCORRECT ELEMENT — SWITCH TO [${needed.key}] ${needed.name}`);
-          }
+          ElementalLockSystem.attemptActivation(rec, p.band, p.power, false);
           break;
         }
       }
@@ -1564,8 +1704,8 @@
       if (ft.life <= 0) floatingTexts.splice(i, 1);
     }
 
-    // 9. Check Sector Clear Condition
-    if (receptors.length > 0 && receptors.every((r) => r.locked)) {
+    // 9. Check Sector Clear Condition using tracked lock state variables
+    if (state.totalLocks > 0 && state.completedLocks >= state.totalLocks) {
       saveClearedSector(currentSector.id);
       state.score += Math.round(500 + state.integrity * 5);
       SoundFX.sectorClear();
@@ -1963,20 +2103,27 @@
     const boxW = 316;
     const boxH = 74;
 
+    const hasWarn = state.lockWarningTimer > 0;
+    const beamHitLock = state.beamHitTarget && state.beamHitTarget.type === "LOCK" ? state.beamHitTarget.entity : null;
+
     ctx.save();
-    ctx.fillStyle = "rgba(8, 12, 24, 0.9)";
-    ctx.strokeStyle = "rgba(217, 119, 6, 0.62)";
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = hasWarn ? "rgba(42, 10, 16, 0.92)" : "rgba(8, 12, 24, 0.9)";
+    ctx.strokeStyle = hasWarn ? "#ef4444" : "rgba(217, 119, 6, 0.62)";
+    ctx.lineWidth = hasWarn ? 2.2 : 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 7);
     ctx.fill();
     ctx.stroke();
 
     // Header
-    ctx.fillStyle = "#fde68a";
+    ctx.fillStyle = hasWarn ? "#fca5a5" : "#fde68a";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText("ABSORPTION SPECTRUM // TARGET ALIGNMENT", boxX + 9, boxY + 13);
+    ctx.fillText(
+      hasWarn ? "! WARNING: INCORRECT LOCK ALIGNMENT !" : `ABSORPTION SPECTRUM // LOCKS ${state.completedLocks}/${state.totalLocks}`,
+      boxX + 9,
+      boxY + 13
+    );
 
     // Continuous visible spectrum bar (Blue -> Green -> Yellow -> Red)
     const barX = boxX + 10;
@@ -2037,6 +2184,13 @@
       ctx.lineTo(lx + 4, barY - 7);
       ctx.closePath();
       ctx.fill();
+
+      // Glowing bridge highlight when spectroscope beam connects with this lock
+      if (beamHitLock && beamHitLock.id === rec.id) {
+        ctx.strokeStyle = rec.band === state.activeBand ? "#4ade80" : "#ef4444";
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(lx - 4, barY - 2, 8, barH + 4);
+      }
     });
 
     // Alignment tolerance status footer inside Spectrum Display
@@ -2044,7 +2198,10 @@
     const aligned = spectroscope.alignedReceptor;
     let statusText = "ALL LOCKS SEALED";
     let statusColor = "#fde047";
-    if (near) {
+    if (hasWarn && state.lastWarningMessage) {
+      statusText = state.lastWarningMessage.slice(0, 44);
+      statusColor = "#fca5a5";
+    } else if (near) {
       const errDeg = Math.abs((spectroscope.nearestDiff * 180) / Math.PI).toFixed(1);
       const tolDeg = near.toleranceDeg.toFixed(1);
       const nearBand = SPECTRAL_BANDS[near.band];
@@ -2220,9 +2377,49 @@
       }
     });
 
-    // Receptors + Calibration Progress Arcs
+    // Receptors + Glowing Activation Animations + Warning Feedback
     receptors.forEach((rec) => {
       const band = SPECTRAL_BANDS[rec.band];
+
+      // Glowing lock activation halo & harmonic seal burst animation
+      if (rec.activationGlow > 0 || rec.lockBurstTimer > 0 || rec.locked) {
+        const pulseAmt = rec.locked ? 0.35 + 0.12 * Math.sin(nowSec * 3.5 + rec.id) : rec.activationGlow * 0.65;
+        const glowRadius = rec.lockBurstTimer > 0 ? 48 + (1 - rec.lockBurstTimer) * 26 : 38;
+        const glowGrad = ctx.createRadialGradient(rec.x, rec.y, 6, rec.x, rec.y, glowRadius);
+        glowGrad.addColorStop(0, rec.locked ? "rgba(253, 224, 71, 0.72)" : band.glow);
+        glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, pulseAmt);
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.arc(rec.x, rec.y, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (rec.lockBurstTimer > 0) {
+          ctx.translate(rec.x, rec.y);
+          ctx.rotate(nowSec * 3.2);
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 34, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Red warning feedback ring on incorrect alignment / wrong element
+      if (rec.warningFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, rec.warningFlash * 1.6);
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(rec.x, rec.y, 31 + Math.sin(nowSec * 28) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       const spriteKey = rec.locked ? "receptor_locked" : `receptor_${rec.band}`;
       if (!drawSprite(spriteKey, rec.x, rec.y, rec.size, 0)) {
         ctx.fillStyle = rec.locked ? "#4ade80" : band.color;
@@ -2373,21 +2570,33 @@
       ctx.lineTo(railEnd, 3);
       ctx.stroke();
 
-      // Optical calibration beam along the arm
-      ctx.strokeStyle = isBandMatched
-        ? "#4ade80"
-        : aligned
-        ? SPECTRAL_BANDS[aligned.band].color
-        : activeBand.glow;
-      ctx.lineWidth = spectroscope.confirmFlash > 0 ? 7 : isBandMatched ? 3.2 : 1.6;
+      // Optical calibration beam clipped cleanly at sprite collision point (or arm tip)
+      const beamEnd = state.beamHitTarget ? state.beamHitTarget.dist : railEnd;
+      ctx.strokeStyle =
+        state.lockWarningTimer > 0
+          ? "#ef4444"
+          : isBandMatched
+          ? "#4ade80"
+          : aligned
+          ? SPECTRAL_BANDS[aligned.band].color
+          : activeBand.glow;
+      ctx.lineWidth = spectroscope.confirmFlash > 0 ? 7 : isBandMatched ? 3.2 : 1.8;
       if (!isBandMatched && spectroscope.confirmFlash <= 0) {
         ctx.setLineDash([6, 6]);
       }
       ctx.beginPath();
       ctx.moveTo(railStart, 0);
-      ctx.lineTo(railEnd, 0);
+      ctx.lineTo(beamEnd, 0);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Contact flare where spectroscope beam intersects a sprite
+      if (state.beamHitTarget) {
+        ctx.fillStyle = isBandMatched ? "#4ade80" : activeBand.core;
+        ctx.beginPath();
+        ctx.arc(beamEnd, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Vernier tick marks along brass arm
       ctx.strokeStyle = "rgba(253, 230, 138, 0.35)";
