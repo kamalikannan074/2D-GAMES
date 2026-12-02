@@ -320,6 +320,11 @@
     tideReversing: false,
     tideCycleCount: 1,
     tideTransitionFlash: 0,
+    tideFromFactor: 1,
+    tideTargetFactor: 1,
+    tideRampProgress: 1,
+    tideRampDuration: 0.55,
+    epicyclePhase: 0,
     currentTideFactor: 1,
     timeRemaining: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
@@ -492,13 +497,18 @@
     }));
 
     const tide = currentSector.tide;
+    const initFactor = tide && tide.enabled ? tide.ringMultiplierEbb : 1;
     state.tidePhase = "EBB";
     state.tideDuration = tide && tide.enabled ? tide.ebbDuration : 0;
     state.tideTimer = tide && tide.enabled ? tide.ebbDuration : 0;
     state.tideReversing = false;
     state.tideCycleCount = 1;
     state.tideTransitionFlash = 0;
-    state.currentTideFactor = tide && tide.enabled ? tide.ringMultiplierEbb : 1;
+    state.tideFromFactor = initFactor;
+    state.tideTargetFactor = initFactor;
+    state.tideRampProgress = 1;
+    state.epicyclePhase = 0;
+    state.currentTideFactor = initFactor;
     state.timeRemaining = typeof currentSector.timeLimit === "number" ? currentSector.timeLimit : null;
     rings.forEach((ring) => {
       ring.speed = ring.baseSpeed * state.currentTideFactor;
@@ -994,12 +1004,25 @@
         const ring = sectorRings[rec.ringIndex];
         const tolDeg = rec.toleranceDeg || 5.0;
         const startAng = rec.targetAngle !== undefined ? rec.targetAngle : rec.angle;
+        const epiR = rec.epicycleRadius || 0;
+        const epiAngle = startAng + Math.PI * 0.5;
+        const dx = CX + Math.cos(startAng) * ring.radius;
+        const dy = CY + Math.sin(startAng) * ring.radius;
+        const px = dx + Math.cos(epiAngle) * epiR;
+        const py = dy + Math.sin(epiAngle) * epiR;
+        const actualAng = Math.atan2(py - CY, px - CX);
         return {
           id: idx,
           sectorId: sectorConfig.id,
           ringIndex: rec.ringIndex,
-          angle: startAng,
-          targetAngle: normalizeAngle(startAng),
+          deferentAngle: startAng,
+          deferentX: dx,
+          deferentY: dy,
+          epicycleRadius: epiR,
+          epicycleSpeed: rec.epicycleSpeed || 0,
+          epicycleAngle: epiAngle,
+          angle: actualAng,
+          targetAngle: normalizeAngle(actualAng),
           toleranceDeg: tolDeg,
           toleranceRad: (tolDeg * Math.PI) / 180,
           band: rec.band,
@@ -1014,8 +1037,8 @@
           activationGlow: 0,
           lockBurstTimer: 0,
           warningFlash: 0,
-          x: CX + Math.cos(startAng) * ring.radius,
-          y: CY + Math.sin(startAng) * ring.radius
+          x: px,
+          y: py
         };
       });
     },
@@ -1092,10 +1115,20 @@
     updateLocks(dt) {
       receptors.forEach((rec) => {
         const ring = rings[rec.ringIndex];
-        rec.angle += ring.speed * dt;
+        rec.deferentAngle += ring.speed * dt;
+        rec.deferentX = CX + Math.cos(rec.deferentAngle) * ring.radius;
+        rec.deferentY = CY + Math.sin(rec.deferentAngle) * ring.radius;
+        if (rec.epicycleRadius > 0) {
+          rec.epicycleAngle += rec.epicycleSpeed * state.currentTideFactor * dt;
+          rec.x = rec.deferentX + Math.cos(rec.epicycleAngle) * rec.epicycleRadius;
+          rec.y = rec.deferentY + Math.sin(rec.epicycleAngle) * rec.epicycleRadius;
+          rec.angle = Math.atan2(rec.y - CY, rec.x - CX);
+        } else {
+          rec.angle = rec.deferentAngle;
+          rec.x = rec.deferentX;
+          rec.y = rec.deferentY;
+        }
         rec.targetAngle = normalizeAngle(rec.angle);
-        rec.x = CX + Math.cos(rec.angle) * ring.radius;
-        rec.y = CY + Math.sin(rec.angle) * ring.radius;
         if (rec.hitFlash > 0) rec.hitFlash = Math.max(0, rec.hitFlash - dt);
         if (rec.activationGlow > 0) rec.activationGlow = Math.max(0, rec.activationGlow - dt * 0.9);
         if (rec.lockBurstTimer > 0) rec.lockBurstTimer = Math.max(0, rec.lockBurstTimer - dt);
@@ -1472,6 +1505,11 @@
         state.tideTimer += state.tideDuration;
         state.tideTransitionFlash = 1.0;
 
+        // Start C1 cosine-eased velocity ramp from current factor to new tide factor (zero jump)
+        state.tideFromFactor = state.currentTideFactor;
+        state.tideTargetFactor = state.tidePhase === "EBB" ? tide.ringMultiplierEbb : tide.ringMultiplierFlood;
+        state.tideRampProgress = 0;
+
         const isFlood = state.tidePhase === "FLOOD";
         const waveColor = isFlood ? "#fb923c" : "#38bdf8";
         const dirDesc = isFlood
@@ -1484,8 +1522,15 @@
         addFloatingText(CX, CY - 92, dirDesc, waveColor);
       }
       state.tideReversing = state.tideTimer <= tide.warningWindow;
-      const targetFactor = state.tidePhase === "EBB" ? tide.ringMultiplierEbb : tide.ringMultiplierFlood;
-      state.currentTideFactor += (targetFactor - state.currentTideFactor) * Math.min(1, dt * 6.0);
+      if (state.tideRampProgress < 1) {
+        state.tideRampProgress = Math.min(1, state.tideRampProgress + dt / state.tideRampDuration);
+        const smoothT = 0.5 - 0.5 * Math.cos(Math.PI * state.tideRampProgress);
+        state.currentTideFactor =
+          state.tideFromFactor + (state.tideTargetFactor - state.tideFromFactor) * smoothT;
+      } else {
+        state.currentTideFactor = state.tideTargetFactor;
+      }
+      state.epicyclePhase += dt * state.currentTideFactor * 1.1;
       rings.forEach((ring) => {
         ring.speed = ring.baseSpeed * state.currentTideFactor;
       });
@@ -1493,6 +1538,7 @@
       state.tideReversing = false;
       state.tideTransitionFlash = 0;
       state.currentTideFactor = 1;
+      state.epicyclePhase += dt * 1.1;
     }
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
     if (state.dashActive > 0) state.dashActive = Math.max(0, state.dashActive - dt);
@@ -2113,13 +2159,19 @@
       const ring = rings[rec.ringIndex];
       const midR = ring.radius * 0.56;
       const isStaticTutorial = currentSector.isTutorial && state.phase !== "TUTORIAL_PREVIEW";
-      const dirSign = state.currentTideFactor >= 0 ? 1 : -1;
-      const sway = isStaticTutorial
-        ? 0
-        : Math.sin(nowSec * 0.8 * Math.abs(state.currentTideFactor) + idx) * 0.14 * dirSign;
-      const jointAngle = rec.angle - 0.28 * dirSign + sway;
-      const jx = CX + Math.cos(jointAngle) * midR;
-      const jy = CY + Math.sin(jointAngle) * midR;
+      let jx;
+      let jy;
+      let subWheelR = 14;
+      if (rec.epicycleRadius > 0) {
+        jx = rec.deferentX;
+        jy = rec.deferentY;
+        subWheelR = rec.epicycleRadius;
+      } else {
+        const sway = isStaticTutorial ? 0 : Math.sin(state.epicyclePhase + idx * 1.1) * 0.14;
+        const jointAngle = rec.angle - 0.28 * state.currentTideFactor + sway;
+        jx = CX + Math.cos(jointAngle) * midR;
+        jy = CY + Math.sin(jointAngle) * midR;
+      }
 
       const isRequiredArm = reqLock && reqLock.id === rec.id;
       const band = SPECTRAL_BANDS[rec.band];
@@ -2160,7 +2212,7 @@
       ctx.strokeStyle = isRequiredArm ? band.color : "rgba(251, 191, 36, 0.22)";
       ctx.lineWidth = isRequiredArm ? 1.8 : 1.2;
       ctx.beginPath();
-      ctx.arc(jx, jy, 14, 0, Math.PI * 2);
+      ctx.arc(jx, jy, subWheelR, 0, Math.PI * 2);
       ctx.stroke();
 
       // Brass pivot rivet
@@ -2253,13 +2305,14 @@
     receptors.forEach((rec) => {
       if (rec.locked) return;
       const ring = rings[rec.ringIndex];
+      const lockRadius = Math.hypot(rec.x - CX, rec.y - CY) || ring.radius;
       const band = SPECTRAL_BANDS[rec.band];
       const diff = shortestAngleDiff(spectroscope.angle, rec.targetAngle);
       const absDiff = Math.abs(diff);
       const inTol = absDiff <= rec.toleranceRad;
       const nearTol = !inTol && absDiff <= rec.toleranceRad * 2.6;
 
-      // Tolerance wedge zone anchored to the lock's target alignment
+      // Tolerance wedge zone anchored to the lock's exact target alignment
       const startA = rec.targetAngle - rec.toleranceRad;
       const endA = rec.targetAngle + rec.toleranceRad;
       ctx.fillStyle = inTol
@@ -2269,23 +2322,23 @@
         : "rgba(148, 163, 184, 0.06)";
       ctx.beginPath();
       ctx.moveTo(CX, CY);
-      ctx.arc(CX, CY, ring.radius + 26, startA, endA);
+      ctx.arc(CX, CY, lockRadius + 26, startA, endA);
       ctx.closePath();
       ctx.fill();
 
-      // Target alignment boundary ticks on the ring
+      // Target alignment boundary ticks at the lock's live orbital radius
       [startA, endA].forEach((boundA) => {
         ctx.strokeStyle = inTol ? "#4ade80" : band.color;
         ctx.lineWidth = inTol ? 2.2 : 1.5;
         ctx.beginPath();
-        ctx.moveTo(CX + Math.cos(boundA) * (ring.radius - 16), CY + Math.sin(boundA) * (ring.radius - 16));
-        ctx.lineTo(CX + Math.cos(boundA) * (ring.radius + 16), CY + Math.sin(boundA) * (ring.radius + 16));
+        ctx.moveTo(CX + Math.cos(boundA) * (lockRadius - 16), CY + Math.sin(boundA) * (lockRadius - 16));
+        ctx.lineTo(CX + Math.cos(boundA) * (lockRadius + 16), CY + Math.sin(boundA) * (lockRadius + 16));
         ctx.stroke();
       });
 
       // Exact center target alignment marker pin
-      const mx = CX + Math.cos(rec.targetAngle) * (ring.radius + 24);
-      const my = CY + Math.sin(rec.targetAngle) * (ring.radius + 24);
+      const mx = CX + Math.cos(rec.targetAngle) * (lockRadius + 24);
+      const my = CY + Math.sin(rec.targetAngle) * (lockRadius + 24);
       ctx.fillStyle = inTol ? "#ffffff" : band.color;
       ctx.beginPath();
       ctx.arc(mx, my, inTol ? 4.5 : 3.2, 0, Math.PI * 2);

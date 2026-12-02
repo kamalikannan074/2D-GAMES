@@ -134,10 +134,10 @@
         { radius: 256, speed: 0.2, tickCount: 44 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 1.0, targetAngle: 1.0, toleranceDeg: 4.8, band: "HELIUM", maxEnergy: 3 },
-        { ringIndex: 1, angle: 3.1, targetAngle: 3.1, toleranceDeg: 4.8, band: "HYDROGEN", maxEnergy: 3 },
-        { ringIndex: 2, angle: 5.0, targetAngle: 5.0, toleranceDeg: 4.8, band: "OXYGEN", maxEnergy: 3 },
-        { ringIndex: 2, angle: 1.9, targetAngle: 1.9, toleranceDeg: 4.8, band: "CARBON", maxEnergy: 3 }
+        { ringIndex: 0, angle: 1.0, targetAngle: 1.0, toleranceDeg: 4.8, band: "HELIUM", maxEnergy: 3, epicycleRadius: 12, epicycleSpeed: -1.15 },
+        { ringIndex: 1, angle: 3.1, targetAngle: 3.1, toleranceDeg: 4.8, band: "HYDROGEN", maxEnergy: 3, epicycleRadius: 14, epicycleSpeed: -0.95 },
+        { ringIndex: 2, angle: 5.0, targetAngle: 5.0, toleranceDeg: 4.8, band: "OXYGEN", maxEnergy: 3, epicycleRadius: 15, epicycleSpeed: 0.9 },
+        { ringIndex: 2, angle: 1.9, targetAngle: 1.9, toleranceDeg: 4.8, band: "CARBON", maxEnergy: 3, epicycleRadius: 15, epicycleSpeed: -1.05 }
       ],
       prisms: [],
       asteroids: [
