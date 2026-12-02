@@ -22,7 +22,7 @@
       <div class="hud-meters">
         <div class="meter-card">
           <div class="meter-header">
-            <span class="meter-label">HULL INTEGRITY</span>
+            <span class="meter-label">HULL</span>
             <span id="hudIntegrityText" class="meter-value">100%</span>
           </div>
           <div class="meter-track">
@@ -32,7 +32,7 @@
 
         <div class="meter-card">
           <div class="meter-header">
-            <span class="meter-label">SPECTRO-CHARGE</span>
+            <span class="meter-label">CHARGE</span>
             <span id="hudChargeText" class="meter-value">100%</span>
           </div>
           <div class="meter-track">
@@ -40,12 +40,27 @@
           </div>
         </div>
 
-        <div class="meter-card compact">
+        <div class="meter-card objective-card">
           <div class="meter-header">
-            <span class="meter-label">RECEPTORS</span>
+            <span class="meter-label">OBJECTIVE</span>
             <span id="hudReceptorsText" class="meter-value">0 / 3</span>
           </div>
-          <div id="hudReceptorPips" class="receptor-pips" aria-label="Receptor status"></div>
+          <div id="hudObjectiveText" class="objective-readout">Lock 3 Elemental Receptors</div>
+          <div class="objective-subrow">
+            <div id="hudReceptorPips" class="receptor-pips" aria-label="Receptor status"></div>
+            <span id="hudProgressText" class="progress-pct">0%</span>
+          </div>
+          <div class="meter-track thin">
+            <div id="hudProgressBar" class="meter-fill progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="meter-card compact">
+          <div class="meter-header">
+            <span class="meter-label">TIMER</span>
+            <span class="combo-badge">CLOCK</span>
+          </div>
+          <div id="hudTimerText" class="timer-readout">00:00.0</div>
         </div>
 
         <div class="meter-card compact">

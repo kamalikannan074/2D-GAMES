@@ -14,6 +14,8 @@
   const CY = HEIGHT / 2;
 
   // DOM References
+  const stageFrame = document.querySelector(".stage-frame");
+  const canvasWrapper = document.querySelector(".canvas-wrapper");
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
   const spectroCanvas = document.getElementById("spectroCanvas");
@@ -24,8 +26,12 @@
   const hudIntegrityBar = document.getElementById("hudIntegrityBar");
   const hudChargeText = document.getElementById("hudChargeText");
   const hudChargeBar = document.getElementById("hudChargeBar");
+  const hudObjectiveText = document.getElementById("hudObjectiveText");
   const hudReceptorsText = document.getElementById("hudReceptorsText");
   const hudReceptorPips = document.getElementById("hudReceptorPips");
+  const hudProgressText = document.getElementById("hudProgressText");
+  const hudProgressBar = document.getElementById("hudProgressBar");
+  const hudTimerText = document.getElementById("hudTimerText");
   const hudScoreText = document.getElementById("hudScoreText");
   const hudComboText = document.getElementById("hudComboText");
   const hudDashText = document.getElementById("hudDashText");
@@ -552,8 +558,14 @@
     });
   }
 
+  function formatTimer(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${String(mins).padStart(2, "0")}:${secs < 10 ? "0" : ""}${secs.toFixed(1)}`;
+  }
+
   function updateHUD() {
-    hudSectorLabel.textContent = `SECTOR ${currentSector.roman} / V — ${currentSector.name}`;
+    hudSectorLabel.textContent = `LEVEL ${currentSector.id} / ${SECTORS.length} — ${currentSector.name}`;
 
     const integrityPct = Math.max(0, Math.round((state.integrity / state.maxIntegrity) * 100));
     hudIntegrityText.textContent = `${integrityPct}%`;
@@ -565,12 +577,24 @@
     hudChargeBar.style.width = `${chargePct}%`;
 
     const lockedCount = receptors.filter((r) => r.locked).length;
+    const totalEnergy = receptors.reduce((acc, r) => acc + r.maxEnergy, 0) || 1;
+    const currentEnergy = receptors.reduce((acc, r) => acc + r.energy, 0);
+    const progressPct = Math.min(100, Math.round((currentEnergy / totalEnergy) * 100));
+
     hudReceptorsText.textContent = `${lockedCount} / ${receptors.length}`;
+    hudObjectiveText.textContent =
+      lockedCount === receptors.length
+        ? "All Elemental Locks Sealed"
+        : `Seal ${receptors.length - lockedCount} Elemental Lock${receptors.length - lockedCount === 1 ? "" : "s"}`;
+    hudProgressText.textContent = `${progressPct}%`;
+    hudProgressBar.style.width = `${progressPct}%`;
+
     const pips = hudReceptorPips.children;
     for (let i = 0; i < receptors.length && i < pips.length; i++) {
       pips[i].classList.toggle("locked", receptors[i].locked);
     }
 
+    hudTimerText.textContent = formatTimer(state.orreryClock);
     hudScoreText.textContent = String(Math.floor(state.score)).padStart(6, "0");
     hudComboText.textContent = `x${state.combo.toFixed(1)}`;
 
@@ -1547,6 +1571,213 @@
     ctx.restore();
   }
 
+  function drawObservatoryDome(nowSec, isBackdropRich) {
+    ctx.save();
+    ctx.strokeStyle = isBackdropRich ? "rgba(217, 119, 6, 0.2)" : "rgba(217, 119, 6, 0.11)";
+    ctx.lineWidth = 1.2;
+
+    // Observatory dome meridian ribs & equatorial curves
+    [-1, 1].forEach((dir) => {
+      ctx.beginPath();
+      ctx.ellipse(CX, CY, 440, 275, dir * 0.22, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+
+    // Outer engraved observatory brass bezel corners
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.32)";
+    ctx.lineWidth = 2;
+    const pad = 12;
+    const arm = 26;
+    [
+      [pad, pad, 1, 1],
+      [WIDTH - pad, pad, -1, 1],
+      [pad, HEIGHT - pad, 1, -1],
+      [WIDTH - pad, HEIGHT - pad, -1, -1]
+    ].forEach(([x, y, sx, sy]) => {
+      ctx.beginPath();
+      ctx.moveTo(x + sx * arm, y);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x, y + sy * arm);
+      ctx.stroke();
+    });
+
+    // Subtle astrolabe crosshairs
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(CX, 16);
+    ctx.lineTo(CX, HEIGHT - 16);
+    ctx.moveTo(40, CY);
+    ctx.lineTo(WIDTH - 40, CY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawEpicycleArms(nowSec) {
+    ctx.save();
+    // Draw mechanical brass epicycle linkage arms connecting the central spectroscope to each Receptor & Prism
+    receptors.forEach((rec, idx) => {
+      const ring = rings[rec.ringIndex];
+      const midR = ring.radius * 0.56;
+      const jointAngle = rec.angle - 0.28 + Math.sin(nowSec * 0.7 + idx) * 0.12;
+      const jx = CX + Math.cos(jointAngle) * midR;
+      const jy = CY + Math.sin(jointAngle) * midR;
+
+      // Primary radial brass arm
+      ctx.strokeStyle = "rgba(217, 119, 6, 0.34)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(CX, CY);
+      ctx.lineTo(jx, jy);
+      ctx.lineTo(rec.x, rec.y);
+      ctx.stroke();
+
+      // Highlight edge on linkage arm
+      ctx.strokeStyle = "rgba(253, 230, 138, 0.24)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(CX, CY);
+      ctx.lineTo(jx, jy);
+      ctx.lineTo(rec.x, rec.y);
+      ctx.stroke();
+
+      // Secondary epicycle sub-wheel around pivot joint
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.22)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(jx, jy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Brass pivot rivet
+      ctx.fillStyle = "#d97706";
+      ctx.beginPath();
+      ctx.arc(jx, jy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Subtle epicycle ring guides around prisms
+    prisms.forEach((prism) => {
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.2)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(prism.x, prism.y, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    ctx.restore();
+  }
+
+  function drawCentralSpectroscope(nowSec) {
+    const activeBand = SPECTRAL_BANDS[state.activeBand];
+    const rOuter = currentSector.starRadius + 16;
+
+    ctx.save();
+    ctx.translate(CX, CY);
+
+    // Rotating antique brass collimator ring
+    ctx.save();
+    ctx.rotate(-nowSec * 0.4);
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([12, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Central spectroscope optical slit & aperture pointing along probe aim or active scan
+    const aimAngle = state.phase === "PLAYING" ? probe.angle : nowSec * 0.55;
+    ctx.save();
+    ctx.rotate(aimAngle);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.strokeStyle = activeBand.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.rect(rOuter - 8, -7, 16, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Optical collimator beam flare
+    const beamGrad = ctx.createLinearGradient(rOuter + 6, 0, rOuter + 44, 0);
+    beamGrad.addColorStop(0, activeBand.glow);
+    beamGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(rOuter + 8, -4);
+    ctx.lineTo(rOuter + 46, -12);
+    ctx.lineTo(rOuter + 46, 12);
+    ctx.lineTo(rOuter + 8, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Central Star Core Sprite
+    const coreSize = currentSector.starRadius * 2.35;
+    if (!drawSprite("star_core", CX, CY, coreSize, nowSec * 0.25)) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.beginPath();
+      ctx.arc(CX, CY, currentSector.starRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSpectrumDisplay() {
+    // Engraved brass spectrum plate at bottom-left of playfield showing continuous spectrum + absorption lines
+    const boxX = 18;
+    const boxY = HEIGHT - 54;
+    const boxW = 248;
+    const boxH = 36;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 12, 24, 0.86)";
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("SPECTRUM DISPLAY // ABSORPTION LINES", boxX + 8, boxY + 12);
+
+    // Continuous visible spectrum bar (420nm Violet -> 670nm Ruby)
+    const barX = boxX + 8;
+    const barY = boxY + 17;
+    const barW = boxW - 16;
+    const barH = 11;
+    const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    grad.addColorStop(0.0, "#7e22ce");
+    grad.addColorStop(0.28, "#06b6d4");
+    grad.addColorStop(0.55, "#22c55e");
+    grad.addColorStop(0.76, "#f59e0b");
+    grad.addColorStop(1.0, "#f43f5e");
+    ctx.fillStyle = grad;
+    ctx.fillRect(barX, barY, barW, barH);
+
+    // Draw dark Fraunhofer absorption line notches for each receptor in sector
+    receptors.forEach((rec) => {
+      const band = SPECTRAL_BANDS[rec.band];
+      const norm = Math.max(0.04, Math.min(0.96, (band.wavelengthNm - 420) / 250));
+      const lx = barX + norm * barW;
+      ctx.fillStyle = rec.locked ? "#4ade80" : "#03060f";
+      ctx.fillRect(lx - 2, barY - 1, 4, barH + 2);
+      if (rec.band === state.activeBand) {
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(lx - 3, barY - 2, 6, barH + 4);
+      }
+    });
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -1600,20 +1831,12 @@
       ctx.restore();
     });
 
-    // Subtle astrolabe crosshairs & outer compass frame
-    ctx.strokeStyle = "rgba(217, 119, 6, 0.14)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(CX, 16);
-    ctx.lineTo(CX, HEIGHT - 16);
-    ctx.moveTo(40, CY);
-    ctx.lineTo(WIDTH - 40, CY);
-    ctx.stroke();
-
     const isBackdropRich = state.phase !== "PLAYING";
+    drawObservatoryDome(nowSec, isBackdropRich);
     drawAntiqueBrassMachinery(nowSec, isBackdropRich);
     drawSpectrumGlow(nowSec, isBackdropRich);
     drawCelestialPlanets(nowSec, isBackdropRich);
+    drawEpicycleArms(nowSec);
 
     // Mechanical Brass Orrery Rings
     rings.forEach((ring, idx) => {
@@ -1668,14 +1891,8 @@
       ctx.stroke();
     });
 
-    // Central Star Core Sprite
-    const coreSize = currentSector.starRadius * 2.35;
-    if (!drawSprite("star_core", CX, CY, coreSize, nowSec * 0.25)) {
-      ctx.fillStyle = "#fbbf24";
-      ctx.beginPath();
-      ctx.arc(CX, CY, currentSector.starRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // Central Spectroscope Assembly & Star Core
+    drawCentralSpectroscope(nowSec);
 
     // Photons
     photons.forEach((ph) => {
@@ -1738,11 +1955,16 @@
           ctx.stroke();
         }
 
-        // Band key tag near receptor for instant readability
+        // Elemental Lock & band key tag near receptor
         ctx.fillStyle = band.core;
         ctx.font = "bold 11px Consolas, monospace";
         ctx.textAlign = "center";
-        ctx.fillText(`[${band.key}]`, rec.x, rec.y + 38);
+        ctx.fillText(`[${band.key}] ${band.line}`, rec.x, rec.y + 39);
+      } else {
+        ctx.fillStyle = "#86efac";
+        ctx.font = "bold 10px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("LOCKED", rec.x, rec.y + 38);
       }
 
       if (rec.hitFlash > 0) {
@@ -1909,6 +2131,9 @@
       ctx.fillText(ft.text, ft.x, ft.y);
       ctx.restore();
     });
+
+    // In-canvas engraved Spectrum Display
+    drawSpectrumDisplay();
 
     ctx.restore();
 
@@ -2101,9 +2326,32 @@
     startNewCampaign();
   });
 
+  function fitStageCanvas() {
+    if (!stageFrame || !canvasWrapper) return;
+    const availW = Math.max(320, stageFrame.clientWidth - 4);
+    const availH = Math.max(200, stageFrame.clientHeight - 4);
+    const targetRatio = WIDTH / HEIGHT;
+
+    let boxW = availW;
+    let boxH = boxW / targetRatio;
+    if (boxH > availH) {
+      boxH = availH;
+      boxW = boxH * targetRatio;
+    }
+
+    canvasWrapper.style.width = `${Math.floor(boxW)}px`;
+    canvasWrapper.style.height = `${Math.floor(boxH)}px`;
+  }
+
+  window.addEventListener("resize", fitStageCanvas);
+  if (typeof ResizeObserver !== "undefined" && stageFrame) {
+    new ResizeObserver(fitStageCanvas).observe(stageFrame);
+  }
+
   // Boot Sequence
   initBackgroundStars();
   syncSoundButtons();
+  fitStageCanvas();
   loadSector(0);
   showOverlay("TITLE");
   btnStartGame.disabled = true;
