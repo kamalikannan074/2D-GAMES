@@ -272,7 +272,7 @@
   // 4. CUSTOM STATE VARIABLES & ENTITY COLLECTIONS
   // =========================================================================
   const state = {
-    phase: "TITLE", // TITLE | HOW_TO_PLAY | LEVEL_SELECT | PLAYING | PAUSED | SECTOR_CLEAR | GAME_OVER | VICTORY
+    phase: "TITLE", // TITLE | HOW_TO_PLAY | LEVEL_SELECT | PLAYING | PAUSED | TUTORIAL_PREVIEW | SECTOR_CLEAR | GAME_OVER | VICTORY
     sectorIndex: 0,
     activeBand: "HYDROGEN",
     integrity: 100,
@@ -303,6 +303,8 @@
     lockWarningTimer: 0,
     lastWarningMessage: "",
     beamHitTarget: null,
+    tutorialPreviewTimer: 0,
+    tutorialPreviewDuration: 3.8,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -474,6 +476,7 @@
     state.lockWarningTimer = 0;
     state.lastWarningMessage = "";
     state.beamHitTarget = null;
+    state.tutorialPreviewTimer = 0;
     receptors = ElementalLockSystem.createSectorLocks(currentSector, rings);
     ElementalLockSystem.syncState();
 
@@ -1330,6 +1333,38 @@
       state.phase === "EXIT";
     updateCelestialBackdrop(dt, isMenuState);
 
+    if (state.phase === "TUTORIAL_PREVIEW") {
+      state.tutorialPreviewTimer -= dt;
+      const elapsed = state.tutorialPreviewDuration - Math.max(0, state.tutorialPreviewTimer);
+      const ramp = Math.min(1, elapsed / 1.4);
+      if (rings[0]) rings[0].speed = 0.24 * ramp;
+      if (rings[1]) rings[1].speed = -0.17 * ramp;
+      rings.forEach((ring) => {
+        ring.rotation += ring.speed * dt;
+      });
+      ElementalLockSystem.updateLocks(dt);
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.life -= dt;
+        const progress = 1 - sw.life / sw.maxLife;
+        sw.r = 8 + (sw.maxRadius - 8) * progress;
+        if (sw.life <= 0) shockwaves.splice(i, 1);
+      }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+      if (state.tutorialPreviewTimer <= 0) {
+        state.phase = "SECTOR_CLEAR";
+        showOverlay("SECTOR_CLEAR");
+      }
+      updateHUD();
+      return;
+    }
+
     if (state.phase !== "PLAYING") return;
 
     state.orreryClock += dt;
@@ -1710,7 +1745,11 @@
       saveClearedSector(currentSector.id);
       state.score += Math.round(500 + state.integrity * 5);
       SoundFX.sectorClear();
-      if (state.sectorIndex + 1 < SECTORS.length) {
+      if (currentSector.isTutorial && state.sectorIndex + 1 < SECTORS.length) {
+        state.phase = "TUTORIAL_PREVIEW";
+        state.tutorialPreviewTimer = state.tutorialPreviewDuration;
+        setStatusFeed("TRAINING COMPLETE — PREVIEWING LEVEL 2 CYCLING ARMS");
+      } else if (state.sectorIndex + 1 < SECTORS.length) {
         state.phase = "SECTOR_CLEAR";
         showOverlay("SECTOR_CLEAR");
       } else {
@@ -1931,29 +1970,53 @@
     ctx.restore();
   }
 
+  function getRequiredTutorialLock() {
+    if (!currentSector.isTutorial) return null;
+    return receptors.find((r) => !r.locked) || null;
+  }
+
   function drawEpicycleArms(nowSec) {
+    const reqLock = state.phase === "PLAYING" ? getRequiredTutorialLock() : null;
     ctx.save();
     // Draw mechanical brass epicycle linkage arms connecting the central spectroscope to each Receptor & Prism
     receptors.forEach((rec, idx) => {
       const ring = rings[rec.ringIndex];
       const midR = ring.radius * 0.56;
-      const sway = currentSector.isTutorial ? 0 : Math.sin(nowSec * 0.7 + idx) * 0.12;
+      const isStaticTutorial = currentSector.isTutorial && state.phase !== "TUTORIAL_PREVIEW";
+      const sway = isStaticTutorial ? 0 : Math.sin(nowSec * 0.7 + idx) * 0.12;
       const jointAngle = rec.angle - 0.28 + sway;
       const jx = CX + Math.cos(jointAngle) * midR;
       const jy = CY + Math.sin(jointAngle) * midR;
 
-      // Primary radial brass arm
-      ctx.strokeStyle = "rgba(217, 119, 6, 0.34)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(CX, CY);
-      ctx.lineTo(jx, jy);
-      ctx.lineTo(rec.x, rec.y);
-      ctx.stroke();
+      const isRequiredArm = reqLock && reqLock.id === rec.id;
+      const band = SPECTRAL_BANDS[rec.band];
+
+      // Primary radial brass arm (brightly highlighted when it is the required tutorial arm)
+      if (isRequiredArm) {
+        ctx.save();
+        ctx.shadowColor = band.color;
+        ctx.shadowBlur = 12;
+        ctx.strokeStyle = band.color;
+        ctx.lineWidth = 4.6;
+        ctx.beginPath();
+        ctx.moveTo(CX, CY);
+        ctx.lineTo(jx, jy);
+        ctx.lineTo(rec.x, rec.y);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = "rgba(217, 119, 6, 0.34)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(CX, CY);
+        ctx.lineTo(jx, jy);
+        ctx.lineTo(rec.x, rec.y);
+        ctx.stroke();
+      }
 
       // Highlight edge on linkage arm
-      ctx.strokeStyle = "rgba(253, 230, 138, 0.24)";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = isRequiredArm ? "#ffffff" : "rgba(253, 230, 138, 0.24)";
+      ctx.lineWidth = isRequiredArm ? 1.4 : 1;
       ctx.beginPath();
       ctx.moveTo(CX, CY);
       ctx.lineTo(jx, jy);
@@ -1961,17 +2024,24 @@
       ctx.stroke();
 
       // Secondary epicycle sub-wheel around pivot joint
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.22)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = isRequiredArm ? band.color : "rgba(251, 191, 36, 0.22)";
+      ctx.lineWidth = isRequiredArm ? 1.8 : 1.2;
       ctx.beginPath();
       ctx.arc(jx, jy, 14, 0, Math.PI * 2);
       ctx.stroke();
 
       // Brass pivot rivet
-      ctx.fillStyle = "#d97706";
+      ctx.fillStyle = isRequiredArm ? band.core : "#d97706";
       ctx.beginPath();
-      ctx.arc(jx, jy, 3.5, 0, Math.PI * 2);
+      ctx.arc(jx, jy, isRequiredArm ? 4.5 : 3.5, 0, Math.PI * 2);
       ctx.fill();
+
+      if (isRequiredArm) {
+        ctx.fillStyle = band.core;
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("REQUIRED ARM", jx, jy - 18);
+      }
     });
 
     // Subtle epicycle ring guides around prisms
@@ -2169,6 +2239,7 @@
     });
 
     // Dark absorption notches + top target alignment markers for current sector's Elemental Locks
+    const reqLock = state.phase === "PLAYING" ? getRequiredTutorialLock() : null;
     receptors.forEach((rec) => {
       const band = SPECTRAL_BANDS[rec.band];
       const lx = barX + band.spectrumPos * barW;
@@ -2188,11 +2259,23 @@
       ctx.closePath();
       ctx.fill();
 
-      // Glowing bridge highlight when spectroscope beam connects with this lock
-      if (beamHitLock && beamHitLock.id === rec.id) {
-        ctx.strokeStyle = rec.band === state.activeBand ? "#4ade80" : "#ef4444";
-        ctx.lineWidth = 1.6;
-        ctx.strokeRect(lx - 4, barY - 2, 8, barH + 4);
+      // Highlight required target line during tutorial OR glowing bridge when spectroscope beam connects
+      if ((reqLock && reqLock.id === rec.id) || (beamHitLock && beamHitLock.id === rec.id)) {
+        const isConnected = beamHitLock && beamHitLock.id === rec.id;
+        ctx.strokeStyle = isConnected
+          ? rec.band === state.activeBand
+            ? "#4ade80"
+            : "#ef4444"
+          : "#ffffff";
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(lx - 5, barY - 3, 10, barH + 6);
+
+        if (reqLock && reqLock.id === rec.id && !rec.locked) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 8px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText("TARGET", lx, barY - 8);
+        }
       }
     });
 
@@ -2228,63 +2311,124 @@
     ctx.restore();
   }
 
-  function drawTutorialGuide() {
-    if (!currentSector.isTutorial || state.phase !== "PLAYING") return;
+  function drawTutorialGuide(nowSec) {
+    if (!currentSector.isTutorial) return;
 
-    const boxX = WIDTH - 332;
+    if (state.phase === "TUTORIAL_PREVIEW") {
+      // Short preview banner while stationary arms begin cycling clockwise & retrograde for Level 2
+      const secsLeft = Math.max(0, state.tutorialPreviewTimer).toFixed(1);
+      ctx.save();
+      ctx.fillStyle = "rgba(8, 12, 24, 0.9)";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(CX - 285, 16, 570, 62, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "bold 10px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("TRAINING ROOM MASTERED // INITIALIZING LEVEL 2 PREVIEW", CX, 34);
+
+      ctx.fillStyle = "#fef3c7";
+      ctx.font = "bold 14px Georgia, serif";
+      ctx.fillText("RETROGRADE PLANETARY ARMS CYCLING...", CX, 53);
+
+      ctx.fillStyle = "#93c5fd";
+      ctx.font = "10px Consolas, monospace";
+      ctx.fillText(`Observe prograde & retrograde orbits (${secsLeft}s) · Press [SPACE/ENTER] to continue`, CX, 69);
+      ctx.restore();
+      return;
+    }
+
+    if (state.phase !== "PLAYING") return;
+
+    const boxX = WIDTH - 346;
     const boxY = 14;
-    const boxW = 316;
-    const boxH = 74;
+    const boxW = 330;
+    const boxH = 154;
 
-    const near = spectroscope.nearestReceptor;
+    const reqLock = getRequiredTutorialLock();
     const aligned = spectroscope.alignedReceptor;
     let stepTitle = "TRAINING COMPLETE";
-    let line1 = "All 3 stationary locks calibrated!";
-    let line2 = "Retrograde arms begin in Level 2.";
+    let stepAction = "All 3 objectives complete!";
     let accent = "#4ade80";
 
-    if (near) {
-      const needed = SPECTRAL_BANDS[near.band];
-      if (!aligned) {
-        const dirLabel = spectroscope.nearestDiff >= 0 ? "CLOCKWISE [D / ►]" : "ANTICLOCKWISE [A / ◄]";
-        stepTitle = `STEP 1 // ALIGN ARM (${state.completedLocks + 1}/${state.totalLocks})`;
-        line1 = `Drag Mouse or turn ${dirLabel}`;
-        line2 = `Aim into ${needed.name} marker (±${near.toleranceDeg.toFixed(1)}°)`;
+    if (reqLock) {
+      const needed = SPECTRAL_BANDS[reqLock.band];
+      const diffToReq = shortestAngleDiff(spectroscope.angle, reqLock.targetAngle);
+      const isAlignedOnReq = aligned && aligned.id === reqLock.id;
+      if (!isAlignedOnReq) {
+        const dirLabel = diffToReq >= 0 ? "CLOCKWISE [D / ►]" : "ANTICLOCKWISE [A / ◄]";
+        stepTitle = `STEP 1 // ROTATE SPECTROSCOPE`;
+        stepAction = `Drag Mouse or turn ${dirLabel} to ${needed.name}`;
         accent = "#fde68a";
-      } else if (state.activeBand !== aligned.band) {
-        stepTitle = `STEP 2 // MATCH ABSORPTION LINE`;
-        line1 = `Aligned with ${needed.name} target!`;
-        line2 = `Press [${needed.key}] or click ${needed.name} below`;
+      } else if (state.activeBand !== reqLock.band) {
+        stepTitle = `STEP 2 // IDENTIFY ABSORPTION LINE`;
+        stepAction = `Target line highlighted! Press [${needed.key}] ${needed.name}`;
         accent = needed.color;
       } else {
-        stepTitle = `STEP 3 // CONFIRM ELEMENTAL LOCK`;
-        line1 = `${needed.name} filter & target aligned!`;
-        line2 = `Press [ENTER] to seal Lock ${state.completedLocks + 1}/${state.totalLocks}`;
+        stepTitle = `STEP 3 // MATCH ELEMENTAL LOCK`;
+        stepAction = `Aligned & matched! Press [ENTER] to seal lock`;
         accent = "#4ade80";
       }
     }
 
     ctx.save();
-    ctx.fillStyle = "rgba(8, 12, 24, 0.9)";
-    ctx.strokeStyle = "rgba(217, 119, 6, 0.62)";
+    ctx.fillStyle = "rgba(8, 12, 24, 0.92)";
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.68)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 7);
     ctx.fill();
     ctx.stroke();
 
+    // Header + Live Objective Progress
     ctx.fillStyle = accent;
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText(`TRAINING ROOM (EASY) // ${stepTitle}`, boxX + 9, boxY + 14);
+    ctx.fillText(`TRAINING GUIDE (EASY) // ${stepTitle}`, boxX + 10, boxY + 15);
 
     ctx.fillStyle = "#f8fafc";
     ctx.font = "bold 11px Consolas, monospace";
-    ctx.fillText(line1, boxX + 9, boxY + 36);
+    ctx.fillText(stepAction, boxX + 10, boxY + 33);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "11px Consolas, monospace";
-    ctx.fillText(line2, boxX + 9, boxY + 56);
+    // Step-by-step quick reference
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px Consolas, monospace";
+    ctx.fillText("1. Rotate: Drag / [A][D]   2. Line: [1-3]   3. Lock: [ENTER]", boxX + 10, boxY + 50);
+
+    // Divider
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(boxX + 10, boxY + 58);
+    ctx.lineTo(boxX + boxW - 10, boxY + 58);
+    ctx.stroke();
+
+    // Alignment Objectives & Progress Bar
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.fillText(`TUTORIAL OBJECTIVES (${state.completedLocks} / ${state.totalLocks} COMPLETE)`, boxX + 10, boxY + 72);
+
+    receptors.forEach((rec, idx) => {
+      const band = SPECTRAL_BANDS[rec.band];
+      const isCurrent = reqLock && reqLock.id === rec.id;
+      const yPos = boxY + 89 + idx * 17;
+      const marker = rec.locked ? "[✓]" : isCurrent ? "[▶]" : "[ ]";
+      ctx.fillStyle = rec.locked ? "#4ade80" : isCurrent ? band.color : "#64748b";
+      ctx.font = isCurrent ? "bold 10px Consolas, monospace" : "10px Consolas, monospace";
+      ctx.fillText(`${marker} Obj ${idx + 1}: Align & Lock ${band.name} [${band.key}]`, boxX + 10, yPos);
+    });
+
+    // Mini objective progress bar along bottom of guide
+    const progW = boxW - 20;
+    const progPct = state.totalLocks > 0 ? state.completedLocks / state.totalLocks : 0;
+    ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+    ctx.fillRect(boxX + 10, boxY + boxH - 11, progW, 5);
+    ctx.fillStyle = "#4ade80";
+    ctx.fillRect(boxX + 10, boxY + boxH - 11, progW * progPct, 5);
+
     ctx.restore();
   }
 
@@ -2792,7 +2936,7 @@
 
     // In-canvas engraved Spectrum Display + Training Room Tutorial Guide
     drawSpectrumDisplay();
-    drawTutorialGuide();
+    drawTutorialGuide(nowSec);
 
     ctx.restore();
 
@@ -2923,7 +3067,14 @@
     else if (evt.code === "Digit4") setActiveBand("CARBON");
     else if (evt.code === "KeyQ") cycleBand(-1);
     else if (evt.code === "KeyE") cycleBand(1);
-    else if (evt.code === "Enter" && state.phase === "PLAYING") confirmAlignment();
+    else if (
+      (evt.code === "Enter" || evt.code === "Space") &&
+      state.phase === "TUTORIAL_PREVIEW" &&
+      state.tutorialPreviewTimer <= state.tutorialPreviewDuration - 0.45
+    ) {
+      state.phase = "SECTOR_CLEAR";
+      showOverlay("SECTOR_CLEAR");
+    } else if (evt.code === "Enter" && state.phase === "PLAYING") confirmAlignment();
     else if (evt.code === "Space" && (state.phase === "PLAYING" || state.phase === "PAUSED")) togglePause();
     else if (evt.code === "KeyR" && (state.phase === "PLAYING" || state.phase === "PAUSED" || state.phase === "GAME_OVER")) {
       retryCurrentSector();
