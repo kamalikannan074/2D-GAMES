@@ -160,6 +160,11 @@ body {
   line-height: 1;
 }
 
+.timer-readout.critical {
+  color: #fb7185;
+  text-shadow: 0 0 10px rgba(244, 63, 94, 0.75);
+}
+
 .meter-header {
   display: flex;
   justify-content: space-between;

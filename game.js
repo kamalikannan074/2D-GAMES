@@ -199,6 +199,14 @@
       [392.0, 493.88, 587.33, 783.99].forEach((f, idx) => {
         setTimeout(() => this.playTone(f, 0.24, "triangle", 0.08), idx * 75);
       });
+    },
+
+    tideShift(phase) {
+      if (phase === "FLOOD") {
+        this.playTone(260, 0.22, "triangle", 0.07, 420);
+      } else {
+        this.playTone(420, 0.22, "triangle", 0.07, 230);
+      }
     }
   };
 
@@ -306,6 +314,12 @@
     beamHitTarget: null,
     tutorialPreviewTimer: 0,
     tutorialPreviewDuration: 3.8,
+    tidePhase: "EBB",
+    tideTimer: 0,
+    tideDuration: 5.5,
+    tideReversing: false,
+    currentTideFactor: 1,
+    timeRemaining: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -469,9 +483,21 @@
     rings = currentSector.rings.map((r) => ({
       radius: r.radius,
       speed: r.speed,
+      baseSpeed: r.speed,
       tickCount: r.tickCount,
       rotation: Math.random() * Math.PI * 2
     }));
+
+    const tide = currentSector.tide;
+    state.tidePhase = "EBB";
+    state.tideDuration = tide && tide.enabled ? tide.ebbDuration : 0;
+    state.tideTimer = tide && tide.enabled ? tide.ebbDuration : 0;
+    state.tideReversing = false;
+    state.currentTideFactor = tide && tide.enabled ? tide.ringMultiplierEbb : 1;
+    state.timeRemaining = typeof currentSector.timeLimit === "number" ? currentSector.timeLimit : null;
+    rings.forEach((ring) => {
+      ring.speed = ring.baseSpeed * state.currentTideFactor;
+    });
 
     state.incorrectAttempts = 0;
     state.lockWarningTimer = 0;
@@ -661,7 +687,13 @@
       pips[i].classList.toggle("locked", receptors[i].locked);
     }
 
-    hudTimerText.textContent = formatTimer(state.orreryClock);
+    if (state.timeRemaining !== null) {
+      hudTimerText.textContent = formatTimer(state.timeRemaining);
+      hudTimerText.classList.toggle("critical", state.timeRemaining <= 15);
+    } else {
+      hudTimerText.textContent = formatTimer(state.orreryClock);
+      hudTimerText.classList.remove("critical");
+    }
     hudScoreText.textContent = String(Math.floor(state.score)).padStart(6, "0");
     hudComboText.textContent = `x${state.combo.toFixed(1)}`;
 
@@ -1408,6 +1440,43 @@
 
     state.orreryClock += dt;
     if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - dt * 28);
+
+    // High-pressure countdown clock for timed challenge levels (e.g. Level 2)
+    if (state.timeRemaining !== null) {
+      state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+      if (state.timeRemaining <= 0) {
+        state.lossReason = `Tidal Resonance Window Expired in Level ${currentSector.id} (${currentSector.name}).`;
+        state.phase = "GAME_OVER";
+        SoundFX.hit();
+        showOverlay("GAME_OVER");
+        return;
+      }
+    }
+
+    // Ebb & Flood Tide Interval cycling (Level 2 retrograde reversal currents)
+    const tide = currentSector.tide;
+    if (tide && tide.enabled) {
+      state.tideTimer -= dt;
+      if (state.tideTimer <= 0) {
+        state.tidePhase = state.tidePhase === "EBB" ? "FLOOD" : "EBB";
+        state.tideDuration = state.tidePhase === "EBB" ? tide.ebbDuration : tide.floodDuration;
+        state.tideTimer = state.tideDuration;
+        SoundFX.tideShift(state.tidePhase);
+        const dirDesc =
+          state.tidePhase === "EBB" ? "EBB TIDE — RETROGRADE CURRENT" : "FLOOD TIDE — CURRENT REVERSAL";
+        setStatusFeed(dirDesc);
+        addFloatingText(CX, CY - 92, dirDesc, state.tidePhase === "EBB" ? "#38bdf8" : "#fb923c");
+      }
+      state.tideReversing = state.tideTimer <= tide.warningWindow;
+      const targetFactor = state.tidePhase === "EBB" ? tide.ringMultiplierEbb : tide.ringMultiplierFlood;
+      state.currentTideFactor += (targetFactor - state.currentTideFactor) * Math.min(1, dt * 4.2);
+      rings.forEach((ring) => {
+        ring.speed = ring.baseSpeed * state.currentTideFactor;
+      });
+    } else {
+      state.tideReversing = false;
+      state.currentTideFactor = 1;
+    }
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
     if (state.dashActive > 0) state.dashActive = Math.max(0, state.dashActive - dt);
     if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
@@ -1455,6 +1524,10 @@
       if (Math.abs(spectroscope.angularVel) < 0.002) spectroscope.angularVel = 0;
       spectroscope.angle += spectroscope.angularVel * dt;
       spectroscope.targetAngle = spectroscope.angle;
+    }
+    if (tide && tide.enabled && !input.dragging && rotInput === 0) {
+      const torqueDir = state.tidePhase === "EBB" ? -1 : 1;
+      spectroscope.angle += torqueDir * tide.driftTorque * Math.abs(state.currentTideFactor) * 0.45 * dt;
     }
     spectroscope.angle = normalizeAngle(spectroscope.angle);
 
@@ -2022,8 +2095,11 @@
       const ring = rings[rec.ringIndex];
       const midR = ring.radius * 0.56;
       const isStaticTutorial = currentSector.isTutorial && state.phase !== "TUTORIAL_PREVIEW";
-      const sway = isStaticTutorial ? 0 : Math.sin(nowSec * 0.7 + idx) * 0.12;
-      const jointAngle = rec.angle - 0.28 + sway;
+      const dirSign = state.currentTideFactor >= 0 ? 1 : -1;
+      const sway = isStaticTutorial
+        ? 0
+        : Math.sin(nowSec * 0.8 * Math.abs(state.currentTideFactor) + idx) * 0.14 * dirSign;
+      const jointAngle = rec.angle - 0.28 * dirSign + sway;
       const jx = CX + Math.cos(jointAngle) * midR;
       const jy = CY + Math.sin(jointAngle) * midR;
 
@@ -2471,6 +2547,120 @@
     ctx.restore();
   }
 
+  function drawTideCurrents(nowSec) {
+    const tide = currentSector.tide;
+    if (!tide || !tide.enabled || state.phase !== "PLAYING") return;
+
+    const isEbb = state.tidePhase === "EBB";
+    const flowColor = isEbb ? "rgba(56, 189, 248, 0.36)" : "rgba(251, 146, 60, 0.38)";
+    const chevronColor = isEbb ? "#7dd3fc" : "#fdba74";
+    const dir = state.currentTideFactor >= 0 ? 1 : -1;
+
+    ctx.save();
+    rings.forEach((ring, idx) => {
+      const flowR = ring.radius + (idx % 2 === 0 ? 14 : -14);
+      const rot = nowSec * ring.speed * 1.45;
+      ctx.strokeStyle = flowColor;
+      ctx.lineWidth = state.tideReversing ? 2.6 : 1.8;
+      ctx.setLineDash([14, 18]);
+      ctx.lineDashOffset = -rot * 42;
+      ctx.beginPath();
+      ctx.arc(CX, CY, flowR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Directional flow chevrons around each orbit
+      const glyphCount = 4;
+      for (let g = 0; g < glyphCount; g++) {
+        const a = rot + (g * Math.PI * 2) / glyphCount;
+        const gx = CX + Math.cos(a) * flowR;
+        const gy = CY + Math.sin(a) * flowR;
+        const tangent = a + (dir >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(tangent);
+        ctx.strokeStyle = chevronColor;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-4, -3.5);
+        ctx.lineTo(2, 0);
+        ctx.lineTo(-4, 3.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+    ctx.restore();
+  }
+
+  function drawTideTelemetry(nowSec) {
+    const tide = currentSector.tide;
+    if (!tide || !tide.enabled || state.phase !== "PLAYING") return;
+
+    const boxW = 290;
+    const boxH = 92;
+    const boxX = WIDTH - boxW - 16;
+    const boxY = 14;
+    const isEbb = state.tidePhase === "EBB";
+    const accent = isEbb ? "#38bdf8" : "#fb923c";
+    const pulseWarn = state.tideReversing ? 0.55 + 0.45 * Math.sin(nowSec * 14) : 0;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(6, 9, 19, 0.84)";
+    ctx.strokeStyle = state.tideReversing
+      ? `rgba(251, 191, 36, ${(0.55 + pulseWarn * 0.45).toFixed(2)})`
+      : "rgba(217, 119, 6, 0.55)";
+    ctx.lineWidth = state.tideReversing ? 2 : 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`TIDAL CURRENTS // LVL ${currentSector.id} (${currentSector.difficulty.toUpperCase()})`, boxX + 10, boxY + 16);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = state.tideReversing ? "#fbbf24" : "#94a3b8";
+    ctx.fillText(
+      state.tideReversing ? `⚠ REVERSAL IN ${state.tideTimer.toFixed(1)}s` : `SHIFT IN ${state.tideTimer.toFixed(1)}s`,
+      boxX + boxW - 10,
+      boxY + 16
+    );
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = accent;
+    ctx.font = "bold 11px Consolas, monospace";
+    ctx.fillText(
+      isEbb ? "EBB TIDE ↺ RETROGRADE ARMS" : "FLOOD TIDE ↻ CURRENT REVERSAL",
+      boxX + 10,
+      boxY + 37
+    );
+
+    // Tide interval progress bar
+    const barX = boxX + 10;
+    const barY = boxY + 47;
+    const barW = boxW - 20;
+    const barH = 8;
+    const pct = state.tideDuration > 0 ? Math.max(0, Math.min(1, 1 - state.tideTimer / state.tideDuration)) : 0;
+    ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = state.tideReversing ? "#facc15" : accent;
+    ctx.fillRect(barX, barY, barW * pct, barH);
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barX, barY, barW, barH);
+
+    // Sub-status: drift torque + countdown pressure
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "10px Consolas, monospace";
+    const driftLabel = isEbb ? "ARM DRIFT: ↺ CCW" : "ARM DRIFT: ↻ CW";
+    const timeStr = state.timeRemaining !== null ? `WINDOW: ${formatTimer(state.timeRemaining)}` : "";
+    ctx.fillText(`${driftLabel}   |   ${timeStr}`, boxX + 10, boxY + 75);
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -2530,6 +2720,7 @@
     drawSpectrumGlow(nowSec, isBackdropRich);
     drawCelestialPlanets(nowSec, isBackdropRich);
     drawEpicycleArms(nowSec);
+    drawTideCurrents(nowSec);
 
     // Mechanical Brass Orrery Rings
     rings.forEach((ring, idx) => {
@@ -2973,9 +3164,10 @@
       ctx.restore();
     });
 
-    // In-canvas engraved Spectrum Display + Training Room Tutorial Guide
+    // In-canvas engraved Spectrum Display + Training Room Tutorial Guide + Tide Telemetry
     drawSpectrumDisplay();
     drawTutorialGuide(nowSec);
+    drawTideTelemetry(nowSec);
 
     ctx.restore();
 

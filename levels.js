@@ -111,33 +111,42 @@
     {
       id: 2,
       roman: "II",
-      name: "BINARY BRASSWORK",
-      difficulty: "Normal",
+      name: "RETROGRADE SPECTROSCOPE CHALLENGE",
+      difficulty: "Medium",
       isTutorial: false,
-      kicker: "SECTOR II / V — RETROGRADE RINGS & DEBRIS",
+      timeLimit: 75,
+      tide: {
+        enabled: true,
+        ebbDuration: 5.5,
+        floodDuration: 5.5,
+        warningWindow: 1.5,
+        driftTorque: 0.36,
+        ringMultiplierEbb: -1.15,
+        ringMultiplierFlood: 1.25
+      },
+      kicker: "LEVEL 2 / 5 — MEDIUM // RETROGRADE ARMS & EBB/FLOOD TIDES",
       briefing:
-        "Helium [2] Yellow Elemental Locks join the outer brass gearworks. Match both the target angle (±5.0°) and exact elemental absorption line.",
+        "Epicycle planetary arms rotate in retrograde motion while Ebb and Flood tide intervals reverse direction every 5.5s. Counter the tide current and lock all 4 elements before time expires!",
       starRadius: 40,
       rings: [
-        { radius: 115, speed: 0.22, tickCount: 24 },
-        { radius: 185, speed: -0.15, tickCount: 32 },
-        { radius: 255, speed: 0.1, tickCount: 44 }
+        { radius: 118, speed: -0.32, tickCount: 24 },
+        { radius: 188, speed: -0.24, tickCount: 32 },
+        { radius: 256, speed: 0.2, tickCount: 44 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 1.1, targetAngle: 1.1, toleranceDeg: 5.0, band: "HELIUM", maxEnergy: 3 },
-        { ringIndex: 1, angle: 3.1, targetAngle: 3.1, toleranceDeg: 5.0, band: "HYDROGEN", maxEnergy: 4 },
-        { ringIndex: 2, angle: 5.0, targetAngle: 5.0, toleranceDeg: 5.0, band: "OXYGEN", maxEnergy: 4 },
-        { ringIndex: 2, angle: 1.8, targetAngle: 1.8, toleranceDeg: 5.0, band: "HELIUM", maxEnergy: 4 }
+        { ringIndex: 0, angle: 1.0, targetAngle: 1.0, toleranceDeg: 4.8, band: "HELIUM", maxEnergy: 3 },
+        { ringIndex: 1, angle: 3.1, targetAngle: 3.1, toleranceDeg: 4.8, band: "HYDROGEN", maxEnergy: 3 },
+        { ringIndex: 2, angle: 5.0, targetAngle: 5.0, toleranceDeg: 4.8, band: "OXYGEN", maxEnergy: 3 },
+        { ringIndex: 2, angle: 1.9, targetAngle: 1.9, toleranceDeg: 4.8, band: "CARBON", maxEnergy: 3 }
       ],
       prisms: [],
       asteroids: [
-        { ringIndex: 1, angle: 0.4, speedOffset: 0.06, size: 36, hp: 2 },
-        { ringIndex: 1, angle: 4.8, speedOffset: 0.06, size: 32, hp: 2 },
-        { ringIndex: 2, angle: 3.4, speedOffset: -0.04, size: 38, hp: 3 }
+        { ringIndex: 1, angle: 0.4, speedOffset: 0.05, size: 34, hp: 2 },
+        { ringIndex: 2, angle: 3.5, speedOffset: -0.04, size: 36, hp: 2 }
       ],
       sweepers: { count: 0, speed: 0, length: 0 },
       drones: { count: 0, speed: 0 },
-      photonInterval: 2.3,
+      photonInterval: 2.2,
       maxPhotons: 7
     },
     {
