@@ -928,10 +928,10 @@
       }
       btnReturnMenu.classList.remove("hidden");
     } else if (mode === "VICTORY") {
-      overlayKicker.textContent = "ALL 5 SECTORS HARMONIZED // G1287 ONLINE";
-      overlayTitle.textContent = "ORRERY FULLY CALIBRATED";
+      overlayKicker.textContent = "ALL 5 LEVELS COMPLETED // CELESTIAL CORE RESTORED";
+      overlayTitle.textContent = "CELESTIAL CORE RESTORED";
       overlayDesc.textContent =
-        "Spectroscopic resonance achieved across every brass ring of the G1287 Orrery. Stellar spectral lines locked at peak coherence!";
+        "Spectroscopic resonance achieved across all 5 levels of the G1287 Orrery. The central Celestial Core is fully restored and harmonized!";
       overlayStats.innerHTML = `
         <div class="stat-box"><small>HULL REMAINING</small><strong>${Math.round(state.integrity)}%</strong></div>
         <div class="stat-box"><small>SECTORS CLEARED</small><strong>5 / 5</strong></div>
@@ -2582,13 +2582,47 @@
 
     ctx.restore();
 
-    // Central Star Core Sprite
+    // Central Star Core Sprite (+ Celestial Core Restoration stage ring on Level 5)
     const coreSize = currentSector.starRadius * 2.35;
     if (!drawSprite("star_core", CX, CY, coreSize, nowSec * 0.25)) {
       ctx.fillStyle = "#fbbf24";
       ctx.beginPath();
       ctx.arc(CX, CY, currentSector.starRadius, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    if (currentSector.celestialCore && currentSector.celestialCore.enabled) {
+      const corePct = state.totalLocks > 0 ? state.completedLocks / state.totalLocks : 0;
+      const stageNum = state.alphaCompleted ? 2 : 1;
+      const coreR = currentSector.starRadius + 6;
+      ctx.save();
+      // Dimmed fractured overlay until restored
+      if (corePct < 1) {
+        ctx.fillStyle = `rgba(2, 6, 23, ${(0.58 * (1 - corePct)).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(CX, CY, currentSector.starRadius - 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Stage restoration progress ring around the large core
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(CX, CY, coreR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (corePct > 0) {
+        ctx.strokeStyle = state.alphaCompleted ? "#e879f9" : "#38bdf8";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(CX, CY, coreR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * corePct);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = state.alphaCompleted ? "#f5d0fe" : "#bae6fd";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`CORE STAGE ${stageNum}/2 · ${Math.round(corePct * 100)}%`, CX, CY + currentSector.starRadius + 24);
+      ctx.restore();
     }
   }
 
@@ -3200,7 +3234,7 @@
     const boxW = 310;
     const boxH = 122;
     const boxX = WIDTH - boxW - 16;
-    const boxY = 14;
+    const boxY = currentSector.tide && currentSector.tide.enabled ? 144 : 14;
 
     const alphaLocks = receptors.filter((r) => r.network === "ALPHA");
     const betaLocks = receptors.filter((r) => r.network === "BETA");

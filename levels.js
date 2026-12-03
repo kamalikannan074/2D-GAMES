@@ -238,40 +238,56 @@
     {
       id: 5,
       roman: "V",
-      name: "G1287 SINGULARITY",
-      difficulty: "Master",
+      name: "CELESTIAL CORE RESTORATION",
+      difficulty: "Very Hard",
       isTutorial: false,
-      kicker: "SECTOR V / V — FINAL HARMONIC LOCK",
+      timeLimit: 135,
+      maxAttempts: 14,
+      celestialCore: {
+        enabled: true,
+        stages: 2
+      },
+      tide: {
+        enabled: true,
+        ebbDuration: 5.5,
+        floodDuration: 5.5,
+        warningWindow: 1.5,
+        driftTorque: 0.4,
+        ringMultiplierEbb: 1.0,
+        ringMultiplierFlood: -1.0
+      },
+      dualNetworks: {
+        enabled: true,
+        alpha: { id: "ALPHA", label: "STAGE 1: MANTLE", color: "#38bdf8", patternDesc: "H · He · O" },
+        beta: { id: "BETA", label: "STAGE 2: CORE", color: "#e879f9", patternDesc: "C · H · O" }
+      },
+      eclipses: [
+        { radius: 92, angle: 0.7, speed: 0.44, hitRadius: 19 },
+        { radius: 152, angle: 2.9, speed: -0.36, hitRadius: 21 },
+        { radius: 214, angle: 4.8, speed: 0.3, hitRadius: 22 }
+      ],
+      kicker: "LEVEL 5 / 5 — VERY HARD // FINAL CELESTIAL CORE RESTORATION",
       briefing:
-        "All four elemental absorption lines (Hydrogen, Helium, Oxygen, Carbon) converge at ±4.0° precision. Seal all 6 Elemental Locks to harmonize the G1287 Orrery!",
-      starRadius: 46,
+        "Final Challenge: Restore the Celestial Core across 2 stages while retrograde epicycle arms, Ebb/Flood tide reversals, and Eclipse obstacles converge. Solve Stage 1 (ALPHA) then Stage 2 (BETA) within 14 attempts and 135s!",
+      starRadius: 56,
       rings: [
-        { radius: 108, speed: -0.26, tickCount: 24 },
-        { radius: 168, speed: 0.2, tickCount: 32 },
-        { radius: 226, speed: -0.15, tickCount: 40 },
-        { radius: 278, speed: 0.11, tickCount: 52 }
+        { radius: 118, speed: -0.28, tickCount: 24 },
+        { radius: 174, speed: 0.23, tickCount: 32 },
+        { radius: 228, speed: -0.18, tickCount: 40 },
+        { radius: 278, speed: 0.14, tickCount: 52 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.5, targetAngle: 0.5, toleranceDeg: 4.0, band: "HYDROGEN", maxEnergy: 5 },
-        { ringIndex: 1, angle: 2.2, targetAngle: 2.2, toleranceDeg: 4.0, band: "HELIUM", maxEnergy: 5 },
-        { ringIndex: 1, angle: 5.2, targetAngle: 5.2, toleranceDeg: 4.0, band: "OXYGEN", maxEnergy: 5 },
-        { ringIndex: 2, angle: 1.1, targetAngle: 1.1, toleranceDeg: 4.0, band: "CARBON", maxEnergy: 6 },
-        { ringIndex: 2, angle: 4.1, targetAngle: 4.1, toleranceDeg: 4.0, band: "HYDROGEN", maxEnergy: 6 },
-        { ringIndex: 3, angle: 2.9, targetAngle: 2.9, toleranceDeg: 4.0, band: "OXYGEN", maxEnergy: 6 }
+        { ringIndex: 0, angle: 0.4, targetAngle: 0.4, toleranceDeg: 3.8, band: "HYDROGEN", maxEnergy: 3, network: "ALPHA", epicycleRadius: 10, epicycleSpeed: -1.0 },
+        { ringIndex: 1, angle: 2.2, targetAngle: 2.2, toleranceDeg: 3.8, band: "HELIUM", maxEnergy: 3, network: "ALPHA", epicycleRadius: 12, epicycleSpeed: 0.95 },
+        { ringIndex: 2, angle: 4.1, targetAngle: 4.1, toleranceDeg: 3.8, band: "OXYGEN", maxEnergy: 3, network: "ALPHA", epicycleRadius: 12, epicycleSpeed: -0.9 },
+        { ringIndex: 1, angle: 5.3, targetAngle: 5.3, toleranceDeg: 3.8, band: "CARBON", maxEnergy: 3, network: "BETA", epicycleRadius: 13, epicycleSpeed: 1.05 },
+        { ringIndex: 2, angle: 1.1, targetAngle: 1.1, toleranceDeg: 3.8, band: "HYDROGEN", maxEnergy: 3, network: "BETA", epicycleRadius: 13, epicycleSpeed: -1.0 },
+        { ringIndex: 3, angle: 3.0, targetAngle: 3.0, toleranceDeg: 3.8, band: "OXYGEN", maxEnergy: 3, network: "BETA", epicycleRadius: 14, epicycleSpeed: 0.85 }
       ],
-      prisms: [
-        { ringIndex: 0, angle: 3.6, speedOffset: 0.0 },
-        { ringIndex: 2, angle: 2.5, speedOffset: 0.05 },
-        { ringIndex: 3, angle: 5.6, speedOffset: -0.04 }
-      ],
-      asteroids: [
-        { ringIndex: 1, angle: 0.9, speedOffset: -0.05, size: 34, hp: 3 },
-        { ringIndex: 2, angle: 5.5, speedOffset: 0.05, size: 38, hp: 3 },
-        { ringIndex: 3, angle: 0.7, speedOffset: 0.04, size: 40, hp: 4 },
-        { ringIndex: 3, angle: 4.1, speedOffset: 0.04, size: 36, hp: 3 }
-      ],
-      sweepers: { count: 2, speed: 0.46, length: 268 },
-      drones: { count: 3, speed: 102 },
+      prisms: [],
+      asteroids: [],
+      sweepers: { count: 0, speed: 0, length: 0 },
+      drones: { count: 0, speed: 0 },
       photonInterval: 1.75,
       maxPhotons: 9
     }
