@@ -125,6 +125,8 @@
   const SoundFX = {
     ctx: null,
     muted: false,
+    ambienceStarted: false,
+    ambienceGain: null,
 
     ensureContext() {
       if (this.muted) return null;
@@ -137,7 +139,63 @@
       if (this.ctx && this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => { });
       }
+      if (this.ctx && !this.ambienceStarted) {
+        this.startAmbience();
+      }
       return this.ctx;
+    },
+
+    startAmbience() {
+      if (!this.ctx || this.ambienceStarted) return;
+      this.ambienceStarted = true;
+      try {
+        const ac = this.ctx;
+        const filter = ac.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 260;
+
+        const master = ac.createGain();
+        master.gain.value = this.muted ? 0 : 0.024;
+        this.ambienceGain = master;
+
+        const osc1 = ac.createOscillator();
+        osc1.type = "sine";
+        osc1.frequency.value = 55;
+
+        const osc2 = ac.createOscillator();
+        osc2.type = "triangle";
+        osc2.frequency.value = 82.41;
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(master);
+        master.connect(ac.destination);
+        osc1.start();
+        osc2.start();
+      } catch (_err) {
+        // Ignore Web Audio errors in headless environments
+      }
+    },
+
+    setMuted(isMuted) {
+      this.muted = isMuted;
+      if (this.ambienceGain && this.ctx) {
+        try {
+          this.ambienceGain.gain.setTargetAtTime(isMuted ? 0 : 0.024, this.ctx.currentTime, 0.08);
+        } catch (_err) {
+          // Ignore
+        }
+      }
+    },
+
+    buttonClick() {
+      this.playTone(780, 0.045, "triangle", 0.035, 420);
+    },
+
+    gameOver() {
+      [293.66, 246.94, 174.61].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.28, "triangle", 0.075, f * 0.85), idx * 110);
+      });
     },
 
     playTone(freq, duration, type = "sine", volume = 0.08, slideTo = null) {
@@ -359,6 +417,7 @@
     attemptsRemaining: null,
     wasBeamEclipsed: false,
     hintTimer: 0,
+    levelTransitionTimer: 0,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -633,6 +692,7 @@
     state.attemptsRemaining = state.maxAttempts;
     state.wasBeamEclipsed = false;
     state.hintTimer = 0;
+    state.levelTransitionTimer = 0.75;
     rings.forEach((ring) => {
       ring.speed = ring.baseSpeed * state.currentTideFactor;
     });
@@ -1023,6 +1083,7 @@
       btnSecondary.classList.remove("hidden");
       btnReturnMenu.classList.remove("hidden");
     } else if (mode === "GAME_OVER") {
+      SoundFX.gameOver();
       overlayKicker.textContent = `LEVEL ${currentSector.id} // CALIBRATION FAILED`;
       overlayTitle.textContent = `LEVEL ${currentSector.id} FAILED`;
       overlayDesc.textContent =
@@ -1129,10 +1190,20 @@
       return;
     }
     const arm = getActiveArm();
-    const near = arm.nearestReceptor;
+    let near = arm.nearestReceptor;
+    let diff = arm.nearestDiff;
+    if (!near) {
+      const evalRes = ElementalLockSystem.evaluateAlignment(
+        arm.angle,
+        receptors,
+        state.dualNetworks ? state.activeNetwork : null
+      );
+      near = evalRes.nearestLock;
+      diff = evalRes.nearestDiff;
+    }
     if (!near) return;
     const band = SPECTRAL_BANDS[near.band];
-    const dir = arm.nearestDiff >= 0 ? "CW [D/►]" : "CCW [A/◄]";
+    const dir = diff >= 0 ? "CW [D/►]" : "CCW [A/◄]";
     const extra =
       near.requireFloodTide && state.tidePhase !== "FLOOD"
         ? " (WAIT FOR FLOOD TIDE)"
@@ -2035,6 +2106,7 @@
       state.currentTideFactor = 1;
       state.epicyclePhase += dt * 1.1;
     }
+    if (state.levelTransitionTimer > 0) state.levelTransitionTimer = Math.max(0, state.levelTransitionTimer - dt);
     if (state.hintTimer > 0) state.hintTimer = Math.max(0, state.hintTimer - dt);
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
     if (state.dashActive > 0) state.dashActive = Math.max(0, state.dashActive - dt);
@@ -3071,9 +3143,13 @@
         const band = SPECTRAL_BANDS[bandId];
         const lx = barX + band.spectrumPos * barW;
 
-        // Coloured spectral line
+        // Glowing coloured spectral line
+        ctx.save();
+        ctx.shadowColor = band.color;
+        ctx.shadowBlur = state.activeBand === bandId ? 10 : 5;
         ctx.fillStyle = band.color;
         ctx.fillRect(lx - 1.5, barY, 3, barH);
+        ctx.restore();
 
         // Selected filter alignment marker (bottom triangle)
         if (state.activeBand === bandId) {
@@ -4235,6 +4311,24 @@
     drawTideTelemetry(nowSec);
     drawDualNetworkTelemetry(nowSec);
 
+    // Smooth Brass Iris Level Transition Effect
+    if (state.levelTransitionTimer > 0 && state.phase === "PLAYING") {
+      const tAlpha = Math.min(1, state.levelTransitionTimer / 0.75);
+      const irisR = 60 + (1 - tAlpha) * 580;
+      ctx.save();
+      ctx.strokeStyle = `rgba(251, 191, 36, ${(tAlpha * 0.72).toFixed(2)})`;
+      ctx.lineWidth = 4 * tAlpha;
+      ctx.beginPath();
+      ctx.arc(CX, CY, irisR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(254, 240, 138, ${tAlpha.toFixed(2)})`;
+      ctx.font = "bold 13px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`LEVEL ${currentSector.id} — ${currentSector.name}`, CX, HEIGHT - 28);
+      ctx.restore();
+    }
+
     ctx.restore();
 
     renderSpectrograph();
@@ -4391,10 +4485,14 @@
     input.keys.delete(evt.code);
   });
 
-  // Prevent focused HTML buttons from absorbing Space/Enter gameplay keys
+  // Prevent focused HTML buttons from absorbing Space/Enter gameplay keys + play button click SFX
   document.addEventListener("click", (evt) => {
-    if (evt.target && evt.target.closest && evt.target.closest("button")) {
-      evt.target.closest("button").blur();
+    const btn = evt.target && evt.target.closest ? evt.target.closest("button") : null;
+    if (btn) {
+      btn.blur();
+      if (btn.id !== "btnAudio" && btn.id !== "btnMenuSound") {
+        SoundFX.buttonClick();
+      }
     }
   });
 
@@ -4410,7 +4508,7 @@
   }
 
   function toggleMute() {
-    SoundFX.muted = !SoundFX.muted;
+    SoundFX.setMuted(!SoundFX.muted);
     syncSoundButtons();
     if (!SoundFX.muted) {
       SoundFX.switchBand(state.activeBand);
