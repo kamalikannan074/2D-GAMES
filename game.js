@@ -459,18 +459,47 @@
 
   function loadClearedSectors() {
     try {
+      const rawProg = window.localStorage.getItem("g1287_progression");
+      if (rawProg) {
+        const prog = JSON.parse(rawProg);
+        if (prog && Array.isArray(prog.completed)) {
+          return new Set(prog.completed.map(Number).filter((n) => Number.isFinite(n) && n >= 1));
+        }
+      }
       const raw = window.localStorage.getItem("g1287_cleared_sectors");
       const parsed = raw ? JSON.parse(raw) : [];
-      return new Set(Array.isArray(parsed) ? parsed : []);
+      return new Set(Array.isArray(parsed) ? parsed.map(Number).filter((n) => Number.isFinite(n) && n >= 1) : []);
     } catch (_err) {
       return new Set();
     }
   }
 
+  function isSectorUnlocked(sectorId) {
+    if (sectorId <= 1) return true;
+    return clearedSectors.has(sectorId - 1);
+  }
+
+  function getHighestUnlockedSector() {
+    let highest = 1;
+    for (let i = 2; i <= SECTORS.length; i++) {
+      if (isSectorUnlocked(i)) highest = i;
+      else break;
+    }
+    return highest;
+  }
+
   function saveClearedSector(sectorId) {
     clearedSectors.add(sectorId);
     try {
-      window.localStorage.setItem("g1287_cleared_sectors", JSON.stringify(Array.from(clearedSectors)));
+      const completedArr = Array.from(clearedSectors).sort((a, b) => a - b);
+      window.localStorage.setItem("g1287_cleared_sectors", JSON.stringify(completedArr));
+      window.localStorage.setItem(
+        "g1287_progression",
+        JSON.stringify({
+          completed: completedArr,
+          highestUnlocked: getHighestUnlockedSector()
+        })
+      );
     } catch (_err) {
       // Ignore storage errors in restricted environments
     }
@@ -848,12 +877,26 @@
       });
 
       const isCleared = clearedSectors.has(sec.id);
+      const isUnlocked = isSectorUnlocked(sec.id);
+      const stateClass = isCleared ? "completed" : isUnlocked ? "unlocked" : "locked";
+      const statusBadge = isCleared ? "COMPLETED ✓" : isUnlocked ? "UNLOCKED" : "LOCKED";
+      const statusClass = isCleared ? "cleared" : isUnlocked ? "unlocked" : "locked";
+      const actionLabel = isCleared
+        ? `REPLAY LEVEL ${sec.id}`
+        : isUnlocked
+        ? `LAUNCH LEVEL ${sec.id}`
+        : `LOCKED · CLEAR LVL ${sec.id - 1}`;
+
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "level-card";
+      card.className = `level-card ${stateClass}`;
       card.dataset.sectorIndex = String(index);
+      card.dataset.sectorId = String(sec.id);
+      card.dataset.state = stateClass;
+      card.disabled = !isUnlocked;
       card.setAttribute("role", "listitem");
-      card.setAttribute("aria-label", `Level ${sec.id}: ${sec.name}`);
+      card.setAttribute("aria-disabled", String(!isUnlocked));
+      card.setAttribute("aria-label", `Level ${sec.id}: ${sec.name} (${statusBadge})`);
 
       const dotsHtml = uniqueBands
         .map((bandId) => {
@@ -866,7 +909,7 @@
       card.innerHTML = `
         <div class="level-card-head">
           <span class="level-num">LVL ${sec.id} · ${sec.difficulty.toUpperCase()}</span>
-          <span class="level-status ${isCleared ? "cleared" : ""}">${isCleared ? "CALIBRATED" : "OPEN"}</span>
+          <span class="level-status ${statusClass}">${statusBadge}</span>
         </div>
         <div class="level-name">${sec.name}</div>
         <div class="level-meta">
@@ -874,10 +917,11 @@
           ${sec.receptors.length} Elemental Locks
         </div>
         <div class="level-bands">${dotsHtml}</div>
-        <div class="level-launch">LAUNCH LEVEL ${sec.id}</div>
+        <div class="level-launch">${actionLabel}</div>
       `;
 
       card.addEventListener("click", () => {
+        if (!isSectorUnlocked(sec.id)) return;
         startSector(index);
       });
       levelGrid.appendChild(card);

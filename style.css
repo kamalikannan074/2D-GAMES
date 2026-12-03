@@ -674,10 +674,31 @@ body {
   transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.level-card:hover {
+.level-card:hover:not(:disabled) {
   transform: translateY(-2px);
   border-color: var(--brass-bright);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5), 0 0 16px rgba(245, 158, 11, 0.22);
+}
+
+.level-card.completed {
+  border-color: rgba(74, 222, 128, 0.52);
+}
+
+.level-card.locked {
+  opacity: 0.52;
+  border-color: rgba(148, 163, 184, 0.2);
+  background: linear-gradient(175deg, rgba(10, 14, 26, 0.78), rgba(5, 7, 15, 0.88));
+  cursor: not-allowed;
+}
+
+.level-card.locked .level-num {
+  background: rgba(51, 65, 85, 0.9);
+  color: #94a3b8;
+}
+
+.level-card.locked .level-launch {
+  color: #64748b;
+  border-top-color: rgba(148, 163, 184, 0.14);
 }
 
 .level-card-head {
@@ -705,6 +726,16 @@ body {
 
 .level-status.cleared {
   color: var(--emerald);
+  font-weight: 700;
+}
+
+.level-status.unlocked {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.level-status.locked {
+  color: #64748b;
   font-weight: 700;
 }
 
