@@ -335,6 +335,19 @@
       ALPHA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 },
       BETA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 }
     },
+    corePuzzle: {
+      enabled: false,
+      currentStage: 1,
+      totalStages: 5,
+      stages: {
+        stage1Aligned: false,
+        stage2Aligned: false,
+        stage3TideMatched: false,
+        stage4LocksSealed: false,
+        stage5CoreUnlocked: false
+      },
+      stageFlashTimer: 0
+    },
     timeRemaining: null,
     maxAttempts: null,
     attemptsRemaining: null,
@@ -531,6 +544,20 @@
     state.channels = {
       ALPHA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 },
       BETA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 }
+    };
+    const isCoreLevel = Boolean(currentSector.celestialCore && currentSector.celestialCore.enabled);
+    state.corePuzzle = {
+      enabled: isCoreLevel,
+      currentStage: 1,
+      totalStages: 5,
+      stages: {
+        stage1Aligned: false,
+        stage2Aligned: false,
+        stage3TideMatched: false,
+        stage4LocksSealed: false,
+        stage5CoreUnlocked: false
+      },
+      stageFlashTimer: 0
     };
 
     probe.radius = startRadius;
@@ -761,7 +788,17 @@
     const progressPct = Math.min(100, Math.round((currentEnergy / totalEnergy) * 100));
 
     hudReceptorsText.textContent = `${lockedCount} / ${receptors.length}`;
-    if (state.dualNetworks) {
+    if (state.corePuzzle.enabled) {
+      const stageLabels = [
+        "Stage 1/5 — Align Network Alpha [H, He]",
+        "Stage 2/5 — Align Network Beta [O, C]",
+        "Stage 3/5 — Match [H] in FLOOD Tide",
+        "Stage 4/5 — Seal Final [O] Past Eclipses",
+        "Stage 5/5 — Press [Enter] to Unlock Core",
+        "5/5 Stages — Celestial Core Unlocked"
+      ];
+      hudObjectiveText.textContent = stageLabels[Math.min(5, state.corePuzzle.currentStage - 1)];
+    } else if (state.dualNetworks) {
       hudObjectiveText.textContent = `Channels ${state.completedChannels}/${state.totalChannels} — ${state.completedChannels === state.totalChannels
         ? "Both Networks Validated"
         : state.channels.ALPHA.validated
@@ -1097,6 +1134,8 @@
           id: idx,
           sectorId: sectorConfig.id,
           network: rec.network || "ALPHA",
+          stage: rec.stage || 1,
+          requireFloodTide: Boolean(rec.requireFloodTide),
           ringIndex: rec.ringIndex,
           deferentAngle: startAng,
           deferentX: dx,
@@ -1167,7 +1206,7 @@
         state.completedChannels =
           (state.channels.ALPHA.validated ? 1 : 0) + (state.channels.BETA.validated ? 1 : 0);
 
-        if (!wasAlphaValidated && state.channels.ALPHA.validated) {
+        if (!state.corePuzzle.enabled && !wasAlphaValidated && state.channels.ALPHA.validated) {
           state.channels.ALPHA.flashTimer = 1.2;
           state.activeNetwork = "BETA";
           SoundFX.lockReceptor();
@@ -1175,6 +1214,52 @@
           spawnShockwave(CX, CY, "#e879f9", 315);
           addFloatingText(CX, CY - 90, "CHANNEL 1/2 SOLVED — BETA ONLINE!", "#e879f9");
           setStatusFeed("CHANNEL ALPHA (1/2) PRESERVED — NETWORK BETA ONLINE!");
+        }
+      }
+
+      if (state.corePuzzle.enabled) {
+        const prevStage = state.corePuzzle.currentStage;
+        const stageDone = (st) =>
+          receptors
+            .filter((r) => r.stage === st)
+            .every((r) => r.locked && r.validatedBand === r.band && r.validatedErrorDeg <= r.toleranceDeg);
+        const s1 = stageDone(1);
+        const s2 = s1 && stageDone(2);
+        const s3 = s2 && stageDone(3);
+        const s4 = s3 && stageDone(4);
+        const s5 = s4 && state.corePuzzle.stages.stage5CoreUnlocked;
+        state.corePuzzle.stages.stage1Aligned = s1;
+        state.corePuzzle.stages.stage2Aligned = s2;
+        state.corePuzzle.stages.stage3TideMatched = s3;
+        state.corePuzzle.stages.stage4LocksSealed = s4;
+        state.corePuzzle.stages.stage5CoreUnlocked = s5;
+        state.corePuzzle.currentStage = !s1 ? 1 : !s2 ? 2 : !s3 ? 3 : !s4 ? 4 : !s5 ? 5 : 6;
+        state.alphaCompleted = s1;
+
+        if (state.corePuzzle.currentStage > prevStage) {
+          const nextSt = state.corePuzzle.currentStage;
+          state.corePuzzle.stageFlashTimer = 1.3;
+          SoundFX.lockReceptor();
+          if (nextSt === 2) {
+            state.activeNetwork = "BETA";
+            spawnShockwave(CX, CY, "#e879f9", 300);
+            addFloatingText(CX, CY - 92, "STAGE 1 COMPLETE — ALIGN BETA!", "#e879f9");
+            setStatusFeed("STAGE 1 COMPLETE — STAGE 2: ALIGN NETWORK BETA");
+          } else if (nextSt === 3) {
+            state.activeNetwork = "ALPHA";
+            spawnShockwave(CX, CY, "#38bdf8", 300);
+            addFloatingText(CX, CY - 92, "STAGE 2 COMPLETE — MATCH IN FLOOD TIDE!", "#fb923c");
+            setStatusFeed("STAGE 2 COMPLETE — STAGE 3: MATCH [H] IN FLOOD TIDE");
+          } else if (nextSt === 4) {
+            state.activeNetwork = "BETA";
+            spawnShockwave(CX, CY, "#e879f9", 300);
+            addFloatingText(CX, CY - 92, "STAGE 3 COMPLETE — SEAL FINAL LOCK!", "#e879f9");
+            setStatusFeed("STAGE 3 COMPLETE — STAGE 4: SEAL FINAL [O] PAST ECLIPSES");
+          } else if (nextSt === 5) {
+            spawnShockwave(CX, CY, "#fef08a", 320);
+            addFloatingText(CX, CY - 92, "STAGE 4 COMPLETE — UNLOCK CELESTIAL CORE!", "#fef08a");
+            setStatusFeed("STAGE 5: PRESS [ENTER] TO UNLOCK CELESTIAL CORE!");
+          }
         }
       }
     },
@@ -1187,6 +1272,7 @@
       locks.forEach((lock) => {
         if (lock.locked) return;
         if (networkFilter && lock.network !== networkFilter) return;
+        if (state.corePuzzle.enabled && lock.stage > state.corePuzzle.currentStage) return;
         const diff = shortestAngleDiff(armAngle, lock.targetAngle);
         const absDiff = Math.abs(diff);
         if (absDiff < bestAbsDiff) {
@@ -1323,6 +1409,24 @@
       if (state.completedLocks !== state.totalLocks || state.completedLockIds.length !== state.totalLocks) {
         return false;
       }
+      if (state.corePuzzle.enabled) {
+        const st = state.corePuzzle.stages;
+        return (
+          st.stage1Aligned &&
+          st.stage2Aligned &&
+          st.stage3TideMatched &&
+          st.stage4LocksSealed &&
+          st.stage5CoreUnlocked &&
+          receptors.every(
+            (rec) =>
+              rec.locked === true &&
+              rec.energy >= rec.maxEnergy &&
+              rec.validatedBand === rec.band &&
+              rec.validatedErrorDeg !== null &&
+              rec.validatedErrorDeg <= rec.toleranceDeg
+          )
+        );
+      }
       if (state.dualNetworks) {
         return (
           this.validateChannel("ALPHA") &&
@@ -1362,6 +1466,32 @@
       if (lock.locked) {
         spawnBurst(lock.x, lock.y, "#fde047", 6, 95);
         return true;
+      }
+
+      // Level 5 strict stage order & FLOOD tide reversal checks
+      if (state.corePuzzle.enabled) {
+        if (lock.stage > state.corePuzzle.currentStage) {
+          this.triggerWarning(
+            lock,
+            `COMPLETE STAGE ${state.corePuzzle.currentStage} FIRST!`,
+            lock.x,
+            lock.y,
+            `LOCKED UNTIL STAGE ${lock.stage}`,
+            "#fbbf24"
+          );
+          return false;
+        }
+        if (lock.requireFloodTide && state.tidePhase !== "FLOOD") {
+          this.triggerWarning(
+            lock,
+            "STAGE 3: WAIT FOR FLOOD TIDE REVERSAL!",
+            lock.x,
+            lock.y,
+            "NEED FLOOD TIDE",
+            "#fb923c"
+          );
+          return false;
+        }
       }
 
       // 1. Verify defined target alignment tolerance strictly against the lock's network arm
@@ -1463,7 +1593,27 @@
   function confirmAlignment() {
     if (state.phase !== "PLAYING") return;
 
-    if (state.dualNetworks && state.activeNetwork === "BETA" && !state.alphaCompleted) {
+    // Level 5 Stage 5: Unlock the Central Celestial Core once Stages 1-4 are completed
+    if (
+      state.corePuzzle.enabled &&
+      state.corePuzzle.currentStage === 5 &&
+      !state.corePuzzle.stages.stage5CoreUnlocked
+    ) {
+      state.corePuzzle.stages.stage5CoreUnlocked = true;
+      state.corePuzzle.currentStage = 6;
+      state.corePuzzle.stageFlashTimer = 1.6;
+      spawnShockwave(CX, CY, "#fef08a", 340);
+      spawnBurst(CX, CY, "#fde047", 36, 260);
+      setStatusFeed("CELESTIAL CORE UNLOCKED — RESONANCE COMPLETE!");
+      return;
+    }
+
+    if (
+      state.dualNetworks &&
+      !state.corePuzzle.enabled &&
+      state.activeNetwork === "BETA" &&
+      !state.alphaCompleted
+    ) {
       ElementalLockSystem.triggerWarning(
         spectroscopeBeta.alignedReceptor,
         "NETWORK BETA STANDBY — SOLVE NETWORK ALPHA FIRST",
@@ -2592,8 +2742,9 @@
     }
 
     if (currentSector.celestialCore && currentSector.celestialCore.enabled) {
-      const corePct = state.totalLocks > 0 ? state.completedLocks / state.totalLocks : 0;
-      const stageNum = state.alphaCompleted ? 2 : 1;
+      const doneStages = Math.max(0, state.corePuzzle.currentStage - 1);
+      const corePct = state.corePuzzle.enabled ? doneStages / state.corePuzzle.totalStages : 0;
+      const stageDisplay = Math.min(5, state.corePuzzle.currentStage);
       const coreR = currentSector.starRadius + 6;
       ctx.save();
       // Dimmed fractured overlay until restored
@@ -2611,17 +2762,34 @@
       ctx.stroke();
 
       if (corePct > 0) {
-        ctx.strokeStyle = state.alphaCompleted ? "#e879f9" : "#38bdf8";
+        ctx.strokeStyle = stageDisplay >= 5 ? "#fef08a" : stageDisplay >= 2 ? "#e879f9" : "#38bdf8";
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(CX, CY, coreR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * corePct);
         ctx.stroke();
       }
 
-      ctx.fillStyle = state.alphaCompleted ? "#f5d0fe" : "#bae6fd";
+      if (state.corePuzzle.currentStage === 5 && state.phase === "PLAYING") {
+        const pulse = 0.55 + 0.45 * Math.sin(nowSec * 10);
+        ctx.strokeStyle = `rgba(254, 240, 138, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(CX, CY, coreR + 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#fef08a";
+        ctx.font = "bold 10px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("STAGE 5: PRESS [ENTER] TO UNLOCK CORE", CX, CY - currentSector.starRadius - 36);
+      }
+
+      ctx.fillStyle = stageDisplay >= 5 ? "#fef08a" : state.alphaCompleted ? "#f5d0fe" : "#bae6fd";
       ctx.font = "bold 9px Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`CORE STAGE ${stageNum}/2 · ${Math.round(corePct * 100)}%`, CX, CY + currentSector.starRadius + 24);
+      ctx.fillText(
+        `CORE STAGE ${stageDisplay}/5 · ${Math.round(corePct * 100)}%`,
+        CX,
+        CY + currentSector.starRadius + 24
+      );
       ctx.restore();
     }
   }
@@ -3253,7 +3421,13 @@
     ctx.fillStyle = "#fde68a";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText(`CHANNELS: ${state.completedChannels}/${state.totalChannels}  //  LVL ${currentSector.id}`, boxX + 10, boxY + 16);
+    ctx.fillText(
+      state.corePuzzle.enabled
+        ? `STAGE ${Math.min(5, state.corePuzzle.currentStage)}/5  //  LVL ${currentSector.id}`
+        : `CHANNELS: ${state.completedChannels}/${state.totalChannels}  //  LVL ${currentSector.id}`,
+      boxX + 10,
+      boxY + 16
+    );
 
     ctx.textAlign = "right";
     ctx.fillStyle = state.timeRemaining !== null && state.timeRemaining <= 15 ? "#fb7185" : "#cbd5e1";
@@ -4243,6 +4417,12 @@
     alphaCompleted: state.alphaCompleted,
     completedChannels: state.completedChannels,
     totalChannels: state.totalChannels,
+    corePuzzle: {
+      enabled: state.corePuzzle.enabled,
+      currentStage: state.corePuzzle.currentStage,
+      totalStages: state.corePuzzle.totalStages,
+      stages: Object.assign({}, state.corePuzzle.stages)
+    },
     channels: {
       ALPHA: {
         completed: state.channels.ALPHA.completed,
@@ -4273,6 +4453,8 @@
     receptors: receptors.map((r) => ({
       band: r.band,
       network: r.network,
+      stage: r.stage,
+      requireFloodTide: r.requireFloodTide,
       angle: Number(r.angle.toFixed(4)),
       locked: r.locked
     }))

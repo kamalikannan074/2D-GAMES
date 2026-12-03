@@ -242,10 +242,10 @@
       difficulty: "Very Hard",
       isTutorial: false,
       timeLimit: 135,
-      maxAttempts: 14,
+      maxAttempts: 18,
       celestialCore: {
         enabled: true,
-        stages: 2
+        stages: 5
       },
       tide: {
         enabled: true,
@@ -258,17 +258,17 @@
       },
       dualNetworks: {
         enabled: true,
-        alpha: { id: "ALPHA", label: "STAGE 1: MANTLE", color: "#38bdf8", patternDesc: "H · He · O" },
-        beta: { id: "BETA", label: "STAGE 2: CORE", color: "#e879f9", patternDesc: "C · H · O" }
+        alpha: { id: "ALPHA", label: "NETWORK ALPHA", color: "#38bdf8", patternDesc: "H · He · H" },
+        beta: { id: "BETA", label: "NETWORK BETA", color: "#e879f9", patternDesc: "O · C · O" }
       },
       eclipses: [
         { radius: 92, angle: 0.7, speed: 0.44, hitRadius: 19 },
         { radius: 152, angle: 2.9, speed: -0.36, hitRadius: 21 },
         { radius: 214, angle: 4.8, speed: 0.3, hitRadius: 22 }
       ],
-      kicker: "LEVEL 5 / 5 — VERY HARD // FINAL CELESTIAL CORE RESTORATION",
+      kicker: "LEVEL 5 / 5 — VERY HARD // 5-STAGE CELESTIAL CORE RESTORATION",
       briefing:
-        "Final Challenge: Restore the Celestial Core across 2 stages while retrograde epicycle arms, Ebb/Flood tide reversals, and Eclipse obstacles converge. Solve Stage 1 (ALPHA) then Stage 2 (BETA) within 14 attempts and 135s!",
+        "5-Stage Restoration: (1) Seal Alpha [H, He], (2) Seal Beta [O, C], (3) Match [H] during FLOOD tide reversal, (4) Seal final [O] past eclipses, (5) Press [Enter] to unlock the Celestial Core!",
       starRadius: 56,
       rings: [
         { radius: 118, speed: -0.28, tickCount: 24 },
@@ -277,12 +277,12 @@
         { radius: 278, speed: 0.14, tickCount: 52 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.4, targetAngle: 0.4, toleranceDeg: 3.8, band: "HYDROGEN", maxEnergy: 3, network: "ALPHA", epicycleRadius: 10, epicycleSpeed: -1.0 },
-        { ringIndex: 1, angle: 2.2, targetAngle: 2.2, toleranceDeg: 3.8, band: "HELIUM", maxEnergy: 3, network: "ALPHA", epicycleRadius: 12, epicycleSpeed: 0.95 },
-        { ringIndex: 2, angle: 4.1, targetAngle: 4.1, toleranceDeg: 3.8, band: "OXYGEN", maxEnergy: 3, network: "ALPHA", epicycleRadius: 12, epicycleSpeed: -0.9 },
-        { ringIndex: 1, angle: 5.3, targetAngle: 5.3, toleranceDeg: 3.8, band: "CARBON", maxEnergy: 3, network: "BETA", epicycleRadius: 13, epicycleSpeed: 1.05 },
-        { ringIndex: 2, angle: 1.1, targetAngle: 1.1, toleranceDeg: 3.8, band: "HYDROGEN", maxEnergy: 3, network: "BETA", epicycleRadius: 13, epicycleSpeed: -1.0 },
-        { ringIndex: 3, angle: 3.0, targetAngle: 3.0, toleranceDeg: 3.8, band: "OXYGEN", maxEnergy: 3, network: "BETA", epicycleRadius: 14, epicycleSpeed: 0.85 }
+        { ringIndex: 0, angle: 0.4, targetAngle: 0.4, toleranceDeg: 3.8, band: "HYDROGEN", maxEnergy: 3, network: "ALPHA", stage: 1, epicycleRadius: 10, epicycleSpeed: -1.0 },
+        { ringIndex: 1, angle: 2.2, targetAngle: 2.2, toleranceDeg: 3.8, band: "HELIUM", maxEnergy: 3, network: "ALPHA", stage: 1, epicycleRadius: 12, epicycleSpeed: 0.95 },
+        { ringIndex: 1, angle: 5.3, targetAngle: 5.3, toleranceDeg: 3.8, band: "OXYGEN", maxEnergy: 3, network: "BETA", stage: 2, epicycleRadius: 13, epicycleSpeed: 1.05 },
+        { ringIndex: 2, angle: 4.1, targetAngle: 4.1, toleranceDeg: 3.8, band: "CARBON", maxEnergy: 3, network: "BETA", stage: 2, epicycleRadius: 12, epicycleSpeed: -0.9 },
+        { ringIndex: 2, angle: 1.1, targetAngle: 1.1, toleranceDeg: 3.8, band: "HYDROGEN", maxEnergy: 3, network: "ALPHA", stage: 3, requireFloodTide: true, epicycleRadius: 13, epicycleSpeed: -1.0 },
+        { ringIndex: 3, angle: 3.0, targetAngle: 3.0, toleranceDeg: 3.8, band: "OXYGEN", maxEnergy: 3, network: "BETA", stage: 4, epicycleRadius: 14, epicycleSpeed: 0.85 }
       ],
       prisms: [],
       asteroids: [],
