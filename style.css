@@ -988,7 +988,54 @@ body {
 .telemetry-strip {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.arm-tide-widget {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  background: rgba(6, 9, 19, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  padding: 4px 8px;
+  min-width: 132px;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.arm-status-line {
+  color: #fde68a;
+}
+
+.tide-status-line {
+  color: #94a3b8;
+}
+
+.tide-status-line.ebb {
+  color: #38bdf8;
+}
+
+.tide-status-line.flood {
+  color: #fb923c;
+}
+
+@media (max-width: 1180px) {
+  .icon-btn {
+    padding: 6px 8px;
+    font-size: 0.68rem;
+  }
+
+  .hud-actions {
+    gap: 5px;
+  }
+
+  .dash-widget {
+    width: 108px;
+  }
 }
 
 .dash-widget {

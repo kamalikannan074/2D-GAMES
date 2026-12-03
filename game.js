@@ -32,8 +32,11 @@
   const hudProgressText = document.getElementById("hudProgressText");
   const hudProgressBar = document.getElementById("hudProgressBar");
   const hudTimerText = document.getElementById("hudTimerText");
+  const hudTimerMode = document.getElementById("hudTimerMode");
   const hudScoreText = document.getElementById("hudScoreText");
   const hudComboText = document.getElementById("hudComboText");
+  const hudArmStatus = document.getElementById("hudArmStatus");
+  const hudTideStatus = document.getElementById("hudTideStatus");
   const hudDashText = document.getElementById("hudDashText");
   const hudDashBar = document.getElementById("hudDashBar");
   const hudStatusFeed = document.getElementById("hudStatusFeed");
@@ -69,6 +72,9 @@
   const btnAudio = document.getElementById("btnAudio");
   const audioIcon = document.getElementById("audioIcon");
   const btnPause = document.getElementById("btnPause");
+  const pauseBtnText = document.getElementById("pauseBtnText");
+  const btnRestart = document.getElementById("btnRestart");
+  const btnHint = document.getElementById("btnHint");
   const bandButtons = Array.from(document.querySelectorAll(".band-btn"));
 
   // =========================================================================
@@ -352,6 +358,7 @@
     maxAttempts: null,
     attemptsRemaining: null,
     wasBeamEclipsed: false,
+    hintTimer: 0,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -625,6 +632,7 @@
     state.maxAttempts = typeof currentSector.maxAttempts === "number" ? currentSector.maxAttempts : null;
     state.attemptsRemaining = state.maxAttempts;
     state.wasBeamEclipsed = false;
+    state.hintTimer = 0;
     rings.forEach((ring) => {
       ring.speed = ring.baseSpeed * state.currentTideFactor;
     });
@@ -853,9 +861,33 @@
     if (state.timeRemaining !== null) {
       hudTimerText.textContent = formatTimer(state.timeRemaining);
       hudTimerText.classList.toggle("critical", state.timeRemaining <= 15);
+      hudTimerMode.textContent = "COUNTDOWN";
     } else {
       hudTimerText.textContent = formatTimer(state.orreryClock);
       hudTimerText.classList.remove("critical");
+      hudTimerMode.textContent = "CLOCK";
+    }
+
+    if (currentSector.isTutorial) {
+      hudArmStatus.textContent = "ARMS: STATIONARY";
+    } else if (state.dualNetworks) {
+      hudArmStatus.textContent = `ARMS: DUAL (${state.activeNetwork})`;
+    } else {
+      hudArmStatus.textContent = "ARMS: RETROGRADE";
+    }
+
+    if (currentSector.tide && currentSector.tide.enabled) {
+      const isEbb = state.tidePhase === "EBB";
+      hudTideStatus.textContent = isEbb ? "TIDE: ↺ EBB" : "TIDE: ↻ FLOOD";
+      hudTideStatus.classList.toggle("ebb", isEbb);
+      hudTideStatus.classList.toggle("flood", !isEbb);
+    } else {
+      hudTideStatus.textContent = "TIDE: NONE";
+      hudTideStatus.classList.remove("ebb", "flood");
+    }
+
+    if (pauseBtnText) {
+      pauseBtnText.textContent = state.phase === "PAUSED" ? "RESUME" : "PAUSE";
     }
     hudScoreText.textContent = String(Math.floor(state.score)).padStart(6, "0");
     hudComboText.textContent = `x${state.combo.toFixed(1)}`;
@@ -1085,6 +1117,32 @@
       state.phase = "PLAYING";
       hideOverlay();
     }
+    updateHUD();
+  }
+
+  function showHint() {
+    if (state.phase !== "PLAYING") return;
+    state.hintTimer = 3.0;
+    if (state.corePuzzle.enabled && state.corePuzzle.currentStage === 5) {
+      setStatusFeed("HINT: ALL 6 LOCKS SEALED — PRESS [ENTER] TO UNLOCK CORE");
+      addFloatingText(CX, CY - 78, "HINT: PRESS [ENTER]", "#fef08a");
+      return;
+    }
+    const arm = getActiveArm();
+    const near = arm.nearestReceptor;
+    if (!near) return;
+    const band = SPECTRAL_BANDS[near.band];
+    const dir = arm.nearestDiff >= 0 ? "CW [D/►]" : "CCW [A/◄]";
+    const extra =
+      near.requireFloodTide && state.tidePhase !== "FLOOD"
+        ? " (WAIT FOR FLOOD TIDE)"
+        : state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE"
+        ? " (WAIT FOR ECLIPSE CLEAR)"
+        : "";
+    const msg = `HINT: ROTATE ${dir} TO [${band.key}] ${band.name}${extra}`;
+    setStatusFeed(msg);
+    addFloatingText(near.x, near.y - 34, `[${band.key}] ${band.name}`, band.core);
+    SoundFX.switchBand(near.band);
   }
 
   function addFloatingText(x, y, text, color) {
@@ -1977,6 +2035,7 @@
       state.currentTideFactor = 1;
       state.epicyclePhase += dt * 1.1;
     }
+    if (state.hintTimer > 0) state.hintTimer = Math.max(0, state.hintTimer - dt);
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
     if (state.dashActive > 0) state.dashActive = Math.max(0, state.dashActive - dt);
     if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
@@ -2405,7 +2464,8 @@
     // 9. Check Sector Win Condition with strict alignment & element validation
     if (ElementalLockSystem.validateAllLocks()) {
       saveClearedSector(currentSector.id);
-      state.score += Math.round(500 + state.integrity * 5);
+      const timeBonus = state.timeRemaining !== null ? Math.round(state.timeRemaining * 10) : 0;
+      state.score += Math.round(500 + state.integrity * 5 + timeBonus);
       SoundFX.sectorClear();
       if (currentSector.isTutorial && state.sectorIndex + 1 < SECTORS.length) {
         state.phase = "TUTORIAL_PREVIEW";
@@ -4323,6 +4383,7 @@
     ) {
       openMenuView("TITLE");
     } else if (evt.code === "KeyP" || evt.code === "Escape") togglePause();
+    else if (evt.code === "KeyH" && state.phase === "PLAYING") showHint();
     else if (evt.code === "KeyM") toggleMute();
   });
 
@@ -4360,6 +4421,12 @@
   btnAudio.addEventListener("click", toggleMute);
   btnMenuSound.addEventListener("click", toggleMute);
   btnPause.addEventListener("click", togglePause);
+  btnRestart.addEventListener("click", () => {
+    if (state.phase === "PLAYING" || state.phase === "PAUSED" || state.phase === "GAME_OVER" || state.phase === "SECTOR_CLEAR") {
+      retryCurrentSector();
+    }
+  });
+  btnHint.addEventListener("click", showHint);
 
   btnStartGame.addEventListener("click", () => {
     startSector(0);

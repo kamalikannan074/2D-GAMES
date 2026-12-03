@@ -58,7 +58,7 @@
         <div class="meter-card compact">
           <div class="meter-header">
             <span class="meter-label">TIMER</span>
-            <span class="combo-badge">CLOCK</span>
+            <span id="hudTimerMode" class="combo-badge">CLOCK</span>
           </div>
           <div id="hudTimerText" class="timer-readout">00:00.0</div>
         </div>
@@ -73,11 +73,17 @@
       </div>
 
       <div class="hud-actions">
+        <button id="btnHint" class="icon-btn" type="button" title="Show Calibration Hint (H)" aria-label="Show Hint">
+          <span>HINT</span>
+        </button>
+        <button id="btnRestart" class="icon-btn" type="button" title="Restart Level (R)" aria-label="Restart Level">
+          <span>RESTART</span>
+        </button>
+        <button id="btnPause" class="icon-btn" type="button" title="Pause / Resume (P / Space)" aria-label="Pause or Resume Game">
+          <span id="pauseBtnText">PAUSE</span>
+        </button>
         <button id="btnAudio" class="icon-btn" type="button" title="Toggle Audio (M)" aria-label="Toggle Audio">
           <span id="audioIcon">SFX: ON</span>
-        </button>
-        <button id="btnPause" class="icon-btn" type="button" title="Pause (P / Esc)" aria-label="Pause Game">
-          <span>PAUSE</span>
         </button>
       </div>
     </header>
@@ -322,6 +328,11 @@
       </div>
 
       <div class="telemetry-strip">
+        <div class="arm-tide-widget" aria-label="Planetary Arm and Tide Status">
+          <span id="hudArmStatus" class="arm-status-line">ARMS: STATIONARY</span>
+          <span id="hudTideStatus" class="tide-status-line">TIDE: NONE</span>
+        </div>
+
         <div class="dash-widget">
           <div class="dash-head">
             <span>PHASE-DASH</span>
