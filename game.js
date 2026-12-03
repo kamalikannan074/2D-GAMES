@@ -129,7 +129,7 @@
         }
       }
       if (this.ctx && this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
+        this.ctx.resume().catch(() => { });
       }
       return this.ctx;
     },
@@ -338,6 +338,7 @@
     timeRemaining: null,
     maxAttempts: null,
     attemptsRemaining: null,
+    wasBeamEclipsed: false,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -567,6 +568,7 @@
     state.timeRemaining = typeof currentSector.timeLimit === "number" ? currentSector.timeLimit : null;
     state.maxAttempts = typeof currentSector.maxAttempts === "number" ? currentSector.maxAttempts : null;
     state.attemptsRemaining = state.maxAttempts;
+    state.wasBeamEclipsed = false;
     rings.forEach((ring) => {
       ring.speed = ring.baseSpeed * state.currentTideFactor;
     });
@@ -760,13 +762,12 @@
 
     hudReceptorsText.textContent = `${lockedCount} / ${receptors.length}`;
     if (state.dualNetworks) {
-      hudObjectiveText.textContent = `Channels ${state.completedChannels}/${state.totalChannels} — ${
-        state.completedChannels === state.totalChannels
-          ? "Both Networks Validated"
-          : state.channels.ALPHA.validated
+      hudObjectiveText.textContent = `Channels ${state.completedChannels}/${state.totalChannels} — ${state.completedChannels === state.totalChannels
+        ? "Both Networks Validated"
+        : state.channels.ALPHA.validated
           ? "Alpha Preserved · Solve Beta"
           : "Solve Network Alpha"
-      }`;
+        }`;
     } else {
       const attSuffix =
         state.maxAttempts !== null ? ` · ${state.attemptsRemaining}/${state.maxAttempts} Att.` : "";
@@ -1378,6 +1379,28 @@
         return false;
       }
 
+      // 1b. Prevent blocked light beams from activating elemental locks
+      if (eclipses.length > 0) {
+        const lockDist = Math.hypot(lock.x - CX, lock.y - CY);
+        const lockAngle = Math.atan2(lock.y - CY, lock.x - CX);
+        for (let e = 0; e < eclipses.length; e++) {
+          const ec = eclipses[e];
+          const d = Collision.rayCircleDistance(CX, CY, lockAngle, ec.x, ec.y, ec.hitRadius, lockDist);
+          if (d !== null && d < lockDist - lock.hitRadius * 0.5) {
+            ec.blockingFlash = 0.72;
+            this.triggerWarning(
+              lock,
+              "BEAM ECLIPSED — WAIT FOR CLEAR PATH",
+              ec.x,
+              ec.y,
+              "ECLIPSE BLOCKED",
+              "#fbbf24"
+            );
+            return false;
+          }
+        }
+      }
+
       // 2. Verify matching Elemental absorption line
       const needed = SPECTRAL_BANDS[lock.band];
       if (bandId !== lock.band && bandId !== "PRISMATIC") {
@@ -1901,6 +1924,16 @@
       if (ec.blockingFlash > 0) ec.blockingFlash = Math.max(0, ec.blockingFlash - dt);
     });
 
+    const isBeamEclipsedNow = Boolean(state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE");
+    if (!state.wasBeamEclipsed && isBeamEclipsedNow) {
+      const ec = state.beamHitTarget.entity;
+      ec.blockingFlash = 0.75;
+      spawnShockwave(ec.x, ec.y, "#fbbf24", 58);
+      addFloatingText(ec.x, ec.y - 24, "ECLIPSE INTERRUPTING BEAM!", "#fbbf24");
+      setStatusFeed("WARNING: ECLIPSE BLOCKING BEAM PATH");
+    }
+    state.wasBeamEclipsed = isBeamEclipsedNow;
+
     // 3. Update Coronal Sweepers
     sweepers.forEach((sw) => {
       sw.angle += sw.speed * dt;
@@ -2055,6 +2088,24 @@
           setStatusFeed("PRISM REFRACTION — FULL SPECTRUM SPLIT");
           break;
         }
+      }
+
+      // Pulse vs Eclipses (Temporary Light Beam Blockage — prevents lock activation)
+      for (let j = 0; j < eclipses.length; j++) {
+        const ec = eclipses[j];
+        if (Collision.circleVsCircle(p.x, p.y, p.hitRadius, ec.x, ec.y, ec.hitRadius)) {
+          consumed = true;
+          ec.blockingFlash = 0.65;
+          SoundFX.mismatch();
+          spawnBurst(p.x, p.y, "#fbbf24", 8, 120);
+          addFloatingText(ec.x, ec.y - 22, "BEAM ECLIPSED!", "#fbbf24");
+          setStatusFeed("BEAM ECLIPSED — PULSE BLOCKED");
+          break;
+        }
+      }
+      if (consumed) {
+        pulses.splice(i, 1);
+        continue;
       }
 
       // Pulse vs Receptors (Delegated to Reusable ElementalLockSystem)
@@ -2561,10 +2612,10 @@
       ctx.fillStyle = inTol
         ? "rgba(74, 222, 128, 0.22)"
         : nearTol
-        ? "rgba(251, 191, 36, 0.14)"
-        : isBetaStandby
-        ? "rgba(232, 121, 249, 0.04)"
-        : "rgba(148, 163, 184, 0.06)";
+          ? "rgba(251, 191, 36, 0.14)"
+          : isBetaStandby
+            ? "rgba(232, 121, 249, 0.04)"
+            : "rgba(148, 163, 184, 0.06)";
       ctx.beginPath();
       ctx.moveTo(CX, CY);
       ctx.arc(CX, CY, lockRadius + 26, startA, endA);
@@ -2629,8 +2680,8 @@
       hasWarn
         ? "! WARNING: INCORRECT LOCK ALIGNMENT !"
         : state.dualNetworks
-        ? `DUAL SPECTRUM // CHANNELS ${state.completedChannels}/${state.totalChannels} (LOCKS ${state.completedLocks}/${state.totalLocks})`
-        : `ABSORPTION SPECTRUM // LOCKS ${state.completedLocks}/${state.totalLocks}`,
+          ? `DUAL SPECTRUM // CHANNELS ${state.completedChannels}/${state.totalChannels} (LOCKS ${state.completedLocks}/${state.totalLocks})`
+          : `ABSORPTION SPECTRUM // LOCKS ${state.completedLocks}/${state.totalLocks}`,
       boxX + 9,
       boxY + 13
     );
@@ -3024,8 +3075,8 @@
     ctx.strokeStyle = flash > 0.1
       ? accent
       : state.tideReversing
-      ? `rgba(251, 191, 36, ${(0.55 + pulseWarn * 0.45).toFixed(2)})`
-      : "rgba(217, 119, 6, 0.58)";
+        ? `rgba(251, 191, 36, ${(0.55 + pulseWarn * 0.45).toFixed(2)})`
+        : "rgba(217, 119, 6, 0.58)";
     ctx.lineWidth = state.tideReversing || flash > 0.1 ? 2.2 : 1.5;
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 8);
@@ -3042,8 +3093,8 @@
     ctx.fillStyle = state.tideReversing ? "#fbbf24" : "#cbd5e1";
     ctx.fillText(
       state.tideReversing
-        ? `⚠ SHIFT IN ${state.tideTimer.toFixed(1)}s`
-        : `TIDE TIMER: ${state.tideTimer.toFixed(1)}s`,
+        ? `⚠ REVERSING IN ${state.tideTimer.toFixed(1)}s`
+        : `TIDE REVERSAL: ${state.tideTimer.toFixed(1)}s`,
       boxX + boxW - 10,
       boxY + 16
     );
@@ -3073,8 +3124,8 @@
           ? "RESTORING CONFIGURED ORBIT"
           : "REVERSING PLANETARY ARMS!"
         : isEbb
-        ? "ORBITS: CONFIGURED DIR"
-        : "ORBITS: REVERSED DIR",
+          ? "ORBITS: CONFIGURED DIR"
+          : "ORBITS: REVERSED DIR",
       boxX + badgeW + 18,
       boxY + 38
     );
@@ -3114,8 +3165,8 @@
       eclipses.length > 0 && state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE"
         ? "#fbbf24"
         : state.attemptsRemaining !== null && state.attemptsRemaining <= 3
-        ? "#fb7185"
-        : "#94a3b8";
+          ? "#fb7185"
+          : "#94a3b8";
     ctx.fillText(`${attText}${eclText}`, boxX + 10, boxY + 95);
 
     // Objective progress chips for each Elemental Lock in Level 2
@@ -3198,10 +3249,10 @@
           betaDoneCount === betaLocks.length
             ? "SOLVED ✓"
             : !state.alphaCompleted
-            ? "STANDBY"
-            : state.activeNetwork === "BETA"
-            ? "ACTIVE"
-            : "READY",
+              ? "STANDBY"
+              : state.activeNetwork === "BETA"
+                ? "ACTIVE"
+                : "READY",
         y: boxY + 61
       }
     ];
@@ -3214,17 +3265,17 @@
       ctx.fillStyle = hasErr
         ? "rgba(69, 10, 10, 0.9)"
         : hasFlash
-        ? "rgba(6, 78, 59, 0.72)"
-        : isFocused
-        ? "rgba(30, 41, 59, 0.9)"
-        : "rgba(15, 23, 42, 0.72)";
+          ? "rgba(6, 78, 59, 0.72)"
+          : isFocused
+            ? "rgba(30, 41, 59, 0.9)"
+            : "rgba(15, 23, 42, 0.72)";
       ctx.strokeStyle = hasErr
         ? "#ef4444"
         : hasFlash
-        ? "#4ade80"
-        : isFocused
-        ? row.color
-        : "rgba(148, 163, 184, 0.25)";
+          ? "#4ade80"
+          : isFocused
+            ? row.color
+            : "rgba(148, 163, 184, 0.25)";
       ctx.lineWidth = hasErr || hasFlash || isFocused ? 1.8 : 1;
       ctx.beginPath();
       ctx.roundRect(boxX + 10, row.y, boxW - 20, 29, 5);
@@ -3240,8 +3291,8 @@
       ctx.fillStyle = row.status.includes("SOLVED")
         ? "#4ade80"
         : row.status === "ACTIVE"
-        ? "#fde047"
-        : "#94a3b8";
+          ? "#fde047"
+          : "#94a3b8";
       ctx.font = "bold 9px Consolas, monospace";
       ctx.fillText(row.status, boxX + boxW - 18, row.y + 12);
 
@@ -3567,19 +3618,26 @@
       ctx.closePath();
       ctx.fill();
 
-      // Eclipse umbra core + glowing corona rim
+      // Eclipse umbra core + animated solar corona rim
+      const coronaPulse = 2 + Math.sin(nowSec * 5.2 + ec.id * 1.4) * 1.6;
+      ctx.strokeStyle = ec.blockingFlash > 0 ? "rgba(239, 68, 68, 0.75)" : "rgba(251, 191, 36, 0.35)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(ec.x, ec.y, ec.hitRadius + coronaPulse, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.fillStyle = "#020617";
-      ctx.strokeStyle = ec.blockingFlash > 0 ? "#ef4444" : "rgba(251, 191, 36, 0.78)";
+      ctx.strokeStyle = ec.blockingFlash > 0 ? "#ef4444" : "rgba(251, 191, 36, 0.85)";
       ctx.lineWidth = ec.blockingFlash > 0 ? 3 : 2;
       ctx.beginPath();
       ctx.arc(ec.x, ec.y, ec.hitRadius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = ec.blockingFlash > 0 ? "#fca5a5" : "rgba(253, 230, 138, 0.72)";
+      ctx.fillStyle = ec.blockingFlash > 0 ? "#fca5a5" : "rgba(253, 230, 138, 0.82)";
       ctx.font = "bold 8px Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("ECLIPSE", ec.x, ec.y + 3);
+      ctx.fillText(ec.blockingFlash > 0 ? "⚠ BLOCKED" : "ECLIPSE", ec.x, ec.y + 3);
       ctx.restore();
     });
 
@@ -3623,8 +3681,8 @@
               ? "#4ade80"
               : SPECTRAL_BANDS[aligned.band].color
             : state.dualNetworks
-            ? netColor
-            : "rgba(251, 191, 36, 0.55)";
+              ? netColor
+              : "rgba(251, 191, 36, 0.55)";
           ctx.lineWidth = aligned ? 3.5 : 2;
           ctx.beginPath();
           ctx.arc(CX, CY, arcR, startA, endA, arm.nearestDiff < 0);
@@ -3679,12 +3737,12 @@
           isPrimaryControlled && state.lockWarningTimer > 0
             ? "#ef4444"
             : isBandMatched
-            ? "#4ade80"
-            : aligned
-            ? SPECTRAL_BANDS[aligned.band].color
-            : state.dualNetworks
-            ? netColor
-            : activeBand.glow;
+              ? "#4ade80"
+              : aligned
+                ? SPECTRAL_BANDS[aligned.band].color
+                : state.dualNetworks
+                  ? netColor
+                  : activeBand.glow;
         ctx.lineWidth = arm.confirmFlash > 0 ? 7 : isBandMatched ? 3.2 : 1.8;
         if (!isBandMatched && arm.confirmFlash <= 0) {
           ctx.setLineDash([6, 6]);
@@ -3696,10 +3754,17 @@
         ctx.setLineDash([]);
 
         if (isPrimaryControlled && state.beamHitTarget) {
-          ctx.fillStyle = isBandMatched ? "#4ade80" : activeBand.core;
+          const isEclHit = state.beamHitTarget.type === "ECLIPSE";
+          ctx.fillStyle = isEclHit ? "#ef4444" : isBandMatched ? "#4ade80" : activeBand.core;
           ctx.beginPath();
-          ctx.arc(beamEnd, 0, 4.5, 0, Math.PI * 2);
+          ctx.arc(beamEnd, 0, isEclHit ? 6 : 4.5, 0, Math.PI * 2);
           ctx.fill();
+          if (isEclHit) {
+            ctx.fillStyle = "#fca5a5";
+            ctx.font = "bold 9px Consolas, monospace";
+            ctx.textAlign = "center";
+            ctx.fillText("BLOCKED PATH", beamEnd, -11);
+          }
         }
 
         if (state.dualNetworks) {
@@ -3731,9 +3796,14 @@
       const aligned = activeArm.alignedReceptor;
       const isBandMatched = aligned && aligned.band === state.activeBand;
 
-      // 3. Target-Angle Lock Brackets around aligned Receptor
+      // 3. Target-Angle Lock Brackets around aligned Receptor (+ Safe/Blocked path indicator)
       if (aligned) {
-        const lockColor = isBandMatched ? "#4ade80" : SPECTRAL_BANDS[aligned.band].color;
+        const isEclBlocked = Boolean(state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE");
+        const lockColor = isEclBlocked
+          ? "#fbbf24"
+          : isBandMatched
+          ? "#4ade80"
+          : SPECTRAL_BANDS[aligned.band].color;
         ctx.save();
         ctx.strokeStyle = lockColor;
         ctx.lineWidth = 2.4;
@@ -3744,8 +3814,12 @@
         ctx.fillStyle = lockColor;
         ctx.font = "bold 11px Consolas, monospace";
         ctx.textAlign = "center";
-        const prompt = isBandMatched
-          ? "ALIGNED — PRESS ENTER"
+        const prompt = isEclBlocked
+          ? "BLOCKED BY ECLIPSE — WAIT"
+          : isBandMatched
+          ? eclipses.length > 0
+            ? "SAFE PATH — PRESS ENTER"
+            : "ALIGNED — PRESS ENTER"
           : `ALIGNED — PRESS [${SPECTRAL_BANDS[aligned.band].key}]`;
         ctx.fillText(prompt, aligned.x, aligned.y - 38);
         ctx.restore();
