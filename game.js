@@ -336,6 +336,8 @@
       BETA: { completed: false, validated: false, completedLocks: 0, totalLocks: 0, flashTimer: 0, errorTimer: 0 }
     },
     timeRemaining: null,
+    maxAttempts: null,
+    attemptsRemaining: null,
     statusFeed: "STANDBY — READY FOR LAUNCH"
   };
 
@@ -427,6 +429,7 @@
   let receptors = [];
   let prisms = [];
   let asteroids = [];
+  let eclipses = [];
   let drones = [];
   let photons = [];
   let pulses = [];
@@ -562,9 +565,23 @@
     state.epicyclePhase = 0;
     state.currentTideFactor = initFactor;
     state.timeRemaining = typeof currentSector.timeLimit === "number" ? currentSector.timeLimit : null;
+    state.maxAttempts = typeof currentSector.maxAttempts === "number" ? currentSector.maxAttempts : null;
+    state.attemptsRemaining = state.maxAttempts;
     rings.forEach((ring) => {
       ring.speed = ring.baseSpeed * state.currentTideFactor;
     });
+
+    eclipses = (currentSector.eclipses || []).map((ec, idx) => ({
+      id: idx,
+      radius: ec.radius,
+      angle: ec.angle,
+      speed: ec.speed,
+      baseSpeed: ec.speed,
+      hitRadius: ec.hitRadius || 22,
+      blockingFlash: 0,
+      x: CX + Math.cos(ec.angle) * ec.radius,
+      y: CY + Math.sin(ec.angle) * ec.radius
+    }));
 
     state.incorrectAttempts = 0;
     state.lockWarningTimer = 0;
@@ -751,10 +768,12 @@
           : "Solve Network Alpha"
       }`;
     } else {
+      const attSuffix =
+        state.maxAttempts !== null ? ` · ${state.attemptsRemaining}/${state.maxAttempts} Att.` : "";
       hudObjectiveText.textContent =
         lockedCount === receptors.length
           ? "All Elemental Locks Sealed"
-          : `Seal ${receptors.length - lockedCount} Elemental Lock${receptors.length - lockedCount === 1 ? "" : "s"}`;
+          : `Seal ${receptors.length - lockedCount} Lock${receptors.length - lockedCount === 1 ? "" : "s"}${attSuffix}`;
     }
     hudProgressText.textContent = `${progressPct}%`;
     hudProgressBar.style.width = `${progressPct}%`;
@@ -1208,6 +1227,7 @@
         });
       };
 
+      checkGroup(eclipses, "ECLIPSE");
       checkGroup(receptors, "LOCK");
       checkGroup(prisms, "PRISM");
       checkGroup(asteroids, "ASTEROID");
@@ -1432,10 +1452,39 @@
       return;
     }
 
+    if (state.attemptsRemaining !== null) {
+      state.attemptsRemaining = Math.max(0, state.attemptsRemaining - 1);
+    }
+
+    // Check if a moving Eclipse obstacle is temporarily blocking the spectroscope light beam
+    if (state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE") {
+      const ec = state.beamHitTarget.entity;
+      ec.blockingFlash = 0.72;
+      ElementalLockSystem.triggerWarning(
+        null,
+        "BEAM ECLIPSED — WAIT FOR CLEAR PATH",
+        state.beamHitTarget.x,
+        state.beamHitTarget.y,
+        "ECLIPSE BLOCKED",
+        "#fbbf24"
+      );
+      if (state.phase === "PLAYING" && state.attemptsRemaining !== null && state.attemptsRemaining <= 0) {
+        state.lossReason = `Adjustment attempts exhausted in Level ${currentSector.id} (${currentSector.name}).`;
+        state.phase = "GAME_OVER";
+        showOverlay("GAME_OVER");
+      }
+      return;
+    }
+
     const activeArm = getActiveArm();
     const rec = activeArm.alignedReceptor;
     if (!rec) {
       ElementalLockSystem.attemptActivation(null, state.activeBand, 0, true);
+      if (state.phase === "PLAYING" && state.attemptsRemaining !== null && state.attemptsRemaining <= 0) {
+        state.lossReason = `Adjustment attempts exhausted in Level ${currentSector.id} (${currentSector.name}).`;
+        state.phase = "GAME_OVER";
+        showOverlay("GAME_OVER");
+      }
       return;
     }
 
@@ -1447,6 +1496,11 @@
         probe.y,
         "LOW CHARGE"
       );
+      if (state.phase === "PLAYING" && state.attemptsRemaining !== null && state.attemptsRemaining <= 0) {
+        state.lossReason = `Adjustment attempts exhausted in Level ${currentSector.id} (${currentSector.name}).`;
+        state.phase = "GAME_OVER";
+        showOverlay("GAME_OVER");
+      }
       return;
     }
 
@@ -1457,6 +1511,17 @@
     const ok = ElementalLockSystem.attemptActivation(rec, state.activeBand, 3, true);
     if (ok && activeArm !== spectroscope) {
       activeArm.confirmFlash = 0.42;
+    }
+    if (
+      state.phase === "PLAYING" &&
+      state.attemptsRemaining !== null &&
+      state.attemptsRemaining <= 0 &&
+      !ElementalLockSystem.validateAllLocks()
+    ) {
+      state.lossReason = `Adjustment attempts exhausted in Level ${currentSector.id} (${currentSector.name}).`;
+      state.phase = "GAME_OVER";
+      SoundFX.hit();
+      showOverlay("GAME_OVER");
     }
   }
 
@@ -1826,6 +1891,14 @@
       ast.x = CX + Math.cos(ast.angle) * ring.radius;
       ast.y = CY + Math.sin(ast.angle) * ring.radius;
       if (ast.hitFlash > 0) ast.hitFlash = Math.max(0, ast.hitFlash - dt);
+    });
+
+    eclipses.forEach((ec) => {
+      ec.speed = ec.baseSpeed * state.currentTideFactor;
+      ec.angle += ec.speed * dt;
+      ec.x = CX + Math.cos(ec.angle) * ec.radius;
+      ec.y = CY + Math.sin(ec.angle) * ec.radius;
+      if (ec.blockingFlash > 0) ec.blockingFlash = Math.max(0, ec.blockingFlash - dt);
     });
 
     // 3. Update Coronal Sweepers
@@ -2536,6 +2609,7 @@
 
     const hasWarn = state.lockWarningTimer > 0;
     const beamHitLock = state.beamHitTarget && state.beamHitTarget.type === "LOCK" ? state.beamHitTarget.entity : null;
+    const beamEclipsed = state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE";
     const activeArm = getActiveArm();
 
     ctx.save();
@@ -2706,6 +2780,9 @@
     if (hasWarn && state.lastWarningMessage) {
       statusText = state.lastWarningMessage.slice(0, 44);
       statusColor = "#fca5a5";
+    } else if (beamEclipsed) {
+      statusText = "BEAM ECLIPSED — WAIT FOR CLEAR PATH";
+      statusColor = "#fbbf24";
     } else if (near) {
       const errDeg = Math.abs((activeArm.nearestDiff * 180) / Math.PI).toFixed(1);
       const tolDeg = near.toleranceDeg.toFixed(1);
@@ -3025,11 +3102,21 @@
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = "9px Consolas, monospace";
-    ctx.fillText(
-      `NEXT: ${isEbb ? "FLOOD (REVERSE)" : "EBB (CONFIGURED)"}   FACTOR: ${state.currentTideFactor >= 0 ? "+" : ""}${state.currentTideFactor.toFixed(2)}x`,
-      boxX + 10,
-      boxY + 95
-    );
+    const attText =
+      state.maxAttempts !== null
+        ? `ATTEMPTS: ${state.attemptsRemaining}/${state.maxAttempts}`
+        : `NEXT: ${isEbb ? "FLOOD (REVERSE)" : "EBB (CONFIGURED)"}`;
+    const eclText =
+      eclipses.length > 0 && state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE"
+        ? "  |  ⚠ BEAM ECLIPSED"
+        : `  |  FACTOR: ${state.currentTideFactor >= 0 ? "+" : ""}${state.currentTideFactor.toFixed(2)}x`;
+    ctx.fillStyle =
+      eclipses.length > 0 && state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE"
+        ? "#fbbf24"
+        : state.attemptsRemaining !== null && state.attemptsRemaining <= 3
+        ? "#fb7185"
+        : "#94a3b8";
+    ctx.fillText(`${attText}${eclText}`, boxX + 10, boxY + 95);
 
     // Objective progress chips for each Elemental Lock in Level 2
     const chipStartX = boxX + 10;
@@ -3450,6 +3537,50 @@
         ctx.arc(d.x, d.y, d.hitRadius, 0, Math.PI * 2);
         ctx.fill();
       }
+    });
+
+    // Moving Eclipse Obstacles (shadow discs + solar corona rim + outward shadow cone)
+    eclipses.forEach((ec) => {
+      const angToStar = Math.atan2(ec.y - CY, ec.x - CX);
+      const halfSpan = Math.asin(Math.min(0.85, ec.hitRadius / Math.max(ec.radius, 30)));
+      const coneR = 305;
+
+      ctx.save();
+      // Subtle dashed orbital track for predictability
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 8]);
+      ctx.beginPath();
+      ctx.arc(CX, CY, ec.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Umbra shadow cone cast outward away from central star
+      const gradCone = ctx.createRadialGradient(ec.x, ec.y, ec.hitRadius * 0.6, CX, CY, coneR);
+      gradCone.addColorStop(0, "rgba(2, 6, 23, 0.68)");
+      gradCone.addColorStop(1, "rgba(2, 6, 23, 0.08)");
+      ctx.fillStyle = gradCone;
+      ctx.beginPath();
+      ctx.moveTo(ec.x + Math.cos(angToStar - Math.PI / 2) * ec.hitRadius, ec.y + Math.sin(angToStar - Math.PI / 2) * ec.hitRadius);
+      ctx.arc(CX, CY, coneR, angToStar - halfSpan, angToStar + halfSpan);
+      ctx.lineTo(ec.x + Math.cos(angToStar + Math.PI / 2) * ec.hitRadius, ec.y + Math.sin(angToStar + Math.PI / 2) * ec.hitRadius);
+      ctx.closePath();
+      ctx.fill();
+
+      // Eclipse umbra core + glowing corona rim
+      ctx.fillStyle = "#020617";
+      ctx.strokeStyle = ec.blockingFlash > 0 ? "#ef4444" : "rgba(251, 191, 36, 0.78)";
+      ctx.lineWidth = ec.blockingFlash > 0 ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(ec.x, ec.y, ec.hitRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = ec.blockingFlash > 0 ? "#fca5a5" : "rgba(253, 230, 138, 0.72)";
+      ctx.font = "bold 8px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("ECLIPSE", ec.x, ec.y + 3);
+      ctx.restore();
     });
 
     // Spectral Pulses
@@ -4020,6 +4151,14 @@
     },
     spectroscopeAngle: Number(spectroscope.angle.toFixed(4)),
     betaAngle: Number(spectroscopeBeta.angle.toFixed(4)),
+    maxAttempts: state.maxAttempts,
+    attemptsRemaining: state.attemptsRemaining,
+    beamBlockedByEclipse: Boolean(state.beamHitTarget && state.beamHitTarget.type === "ECLIPSE"),
+    eclipses: eclipses.map((e) => ({
+      angle: Number(e.angle.toFixed(4)),
+      radius: e.radius,
+      hitRadius: e.hitRadius
+    })),
     ringSpeeds: rings.map((r) => Number(r.speed.toFixed(3))),
     ringBaseSpeeds: rings.map((r) => Number(r.baseSpeed.toFixed(3))),
     receptorAngles: receptors.map((r) => Number(r.angle.toFixed(4))),

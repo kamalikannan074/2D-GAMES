@@ -193,36 +193,45 @@
     {
       id: 4,
       roman: "IV",
-      name: "PERIHELION GAUNTLET",
+      name: "ECLIPSE AND TIDAL LABYRINTH",
       difficulty: "Hard",
       isTutorial: false,
-      kicker: "SECTOR IV / V — CORONAL SWEEPER ARCS",
+      timeLimit: 95,
+      maxAttempts: 10,
+      tide: {
+        enabled: true,
+        ebbDuration: 6.0,
+        floodDuration: 6.0,
+        warningWindow: 1.5,
+        driftTorque: 0.34,
+        ringMultiplierEbb: 1.0,
+        ringMultiplierFlood: -1.0
+      },
+      eclipses: [
+        { radius: 82, angle: 0.4, speed: 0.42, hitRadius: 20 },
+        { radius: 148, angle: 2.5, speed: -0.34, hitRadius: 22 },
+        { radius: 222, angle: 4.6, speed: 0.28, hitRadius: 24 }
+      ],
+      kicker: "LEVEL 4 / 5 — HARD // ECLIPSE OCCLUSION & TIDAL LABYRINTH",
       briefing:
-        "Solar Coronal Sweeper beams and Interference Drones patrol the rings. Hold ±4.5° alignment tolerance and use [SHIFT] Phase-Dash to evade flares.",
+        "Three planetary arms shift between EBB and FLOOD tides while moving Eclipse Moons temporarily block light beam paths. Time each alignment carefully—you have 10 adjustment attempts and 95 seconds!",
       starRadius: 44,
       rings: [
-        { radius: 115, speed: 0.25, tickCount: 28 },
-        { radius: 186, speed: -0.18, tickCount: 36 },
-        { radius: 260, speed: 0.13, tickCount: 48 }
+        { radius: 112, speed: -0.26, tickCount: 28 },
+        { radius: 184, speed: 0.21, tickCount: 36 },
+        { radius: 258, speed: -0.16, tickCount: 48 }
       ],
       receptors: [
-        { ringIndex: 0, angle: 0.8, targetAngle: 0.8, toleranceDeg: 4.5, band: "OXYGEN", maxEnergy: 4 },
-        { ringIndex: 1, angle: 1.9, targetAngle: 1.9, toleranceDeg: 4.5, band: "HYDROGEN", maxEnergy: 5 },
-        { ringIndex: 1, angle: 4.9, targetAngle: 4.9, toleranceDeg: 4.5, band: "CARBON", maxEnergy: 5 },
-        { ringIndex: 2, angle: 0.2, targetAngle: 0.2, toleranceDeg: 4.5, band: "HELIUM", maxEnergy: 5 },
-        { ringIndex: 2, angle: 3.3, targetAngle: 3.3, toleranceDeg: 4.5, band: "OXYGEN", maxEnergy: 5 }
+        { ringIndex: 0, angle: 0.8, targetAngle: 0.8, toleranceDeg: 4.1, band: "OXYGEN", maxEnergy: 3, epicycleRadius: 10, epicycleSpeed: -0.95 },
+        { ringIndex: 1, angle: 1.9, targetAngle: 1.9, toleranceDeg: 4.1, band: "HYDROGEN", maxEnergy: 3, epicycleRadius: 12, epicycleSpeed: 0.9 },
+        { ringIndex: 1, angle: 4.9, targetAngle: 4.9, toleranceDeg: 4.1, band: "CARBON", maxEnergy: 3, epicycleRadius: 12, epicycleSpeed: -0.85 },
+        { ringIndex: 2, angle: 0.2, targetAngle: 0.2, toleranceDeg: 4.1, band: "HELIUM", maxEnergy: 3, epicycleRadius: 13, epicycleSpeed: 0.8 },
+        { ringIndex: 2, angle: 3.3, targetAngle: 3.3, toleranceDeg: 4.1, band: "OXYGEN", maxEnergy: 3, epicycleRadius: 13, epicycleSpeed: -0.9 }
       ],
-      prisms: [
-        { ringIndex: 0, angle: 3.9, speedOffset: 0.0 },
-        { ringIndex: 2, angle: 2.0, speedOffset: -0.04 }
-      ],
-      asteroids: [
-        { ringIndex: 1, angle: 0.3, speedOffset: 0.05, size: 36, hp: 3 },
-        { ringIndex: 1, angle: 3.5, speedOffset: 0.05, size: 36, hp: 3 },
-        { ringIndex: 2, angle: 5.0, speedOffset: -0.04, size: 40, hp: 3 }
-      ],
-      sweepers: { count: 1, speed: 0.54, length: 245 },
-      drones: { count: 2, speed: 92 },
+      prisms: [],
+      asteroids: [],
+      sweepers: { count: 0, speed: 0, length: 0 },
+      drones: { count: 0, speed: 0 },
       photonInterval: 1.9,
       maxPhotons: 8
     },
